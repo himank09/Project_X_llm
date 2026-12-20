@@ -224,6 +224,16 @@ jobs:
           python runtime/verify_encoder.py --skip-build --parity-only --bin runtime/xlm_avx2.exe --asan --asan-bin runtime/xlm_asan.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Measure peak working set (RSS) on the full-size D6 model (q8 and q4, short and 1000-token context)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python runtime/rss_check.py --bin runtime/xlm_avx2.exe --threads 4 --max-mib 1024
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python runtime/rss_check.py --bin runtime/xlm.exe --threads 4 --max-mib 1024
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Dump 3x3x3 cross-platform logits JSON artifacts (clang-cl AVX2 & portable)
         shell: pwsh
         run: |

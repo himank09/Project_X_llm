@@ -418,3 +418,48 @@ Log of design and implementation decisions for Contract W1 (`contracts/W1_runtim
 - **Why:** Independent read-only Literal (2 Critical, 1 High, 3 Medium, 4 Low) and Intent (1 Critical, 3 High, 2 Medium, 2 Low) reviews caught deterministic x86 CI failures and edge cases before any CI run. Every Critical, High, Medium, and Low finding is resolved and re-verified on macOS.
 - **Rejected alternatives:**
   - Leaving `test_02`/`test_13` asserting `np.array_equal(avx2, scalar)`: guaranteed failure on first x86-64 CI run.
+
+## W7
+
+Contract `contracts/W7_windows_rss.md`: peak memory on Windows x86-64 in `runtime/rss_check.py` without a new dependency.
+
+### W7-D1 — Baseline captured before any edit
+- **Timestamp:** 2026-12-21 01:11:04 IST
+- **Chose:** Ran the unmodified `.venv/bin/python runtime/rss_check.py --bin runtime/xlm --threads 4` first (exit 0): q8 118.17 / 185.66 MiB, q4 65.66 / 133.19 MiB, all PASS. Kept pristine copies of `rss_check.py` and `runtime-x86.yml` in the conversation scratch dir to diff against after the edit.
+- **Why:** "Same four rows as before" needs a measured "before", not the contract's quoted values alone. The baseline is within ±0.03 MiB of the contract's numbers.
+
+### W7-D2 — Windows path via `subprocess.Popen` + `ctypes` `psapi.GetProcessMemoryInfo` on `Popen._handle`
+- **Timestamp:** 2026-12-21 01:11:04 IST
+- **Chose:**
+  1. A new `elif system == "Windows": return _peak_kib_windows(cmd)` branch. The `Linux` and `Darwin` branches and the shared rc/regex failure check below them are untouched text.
+  2. `_peak_kib_windows` starts the binary with `subprocess.Popen(cmd, stdout=PIPE, stderr=PIPE, encoding="utf-8", errors="replace")`, calls `communicate()` (which waits), then calls `GetProcessMemoryInfo` on `p._handle` while `p` is still referenced, so the handle is open. CPython's Windows `Popen` closes `_handle` only in `Handle.__del__` when the `Popen` is finalized (checked in the 3.14.11 stdlib source: `__exit__`, `wait`, and `communicate` do not close it), and an open handle keeps the exited process object and its counters alive.
+  3. `communicate()` instead of a bare `wait()`: both pipes are drained, so a chatty binary can't deadlock on a full pipe buffer. Output is captured like the Linux and macOS paths (`capture_output=True`) so the failure message can show the stderr tail.
+  4. `encoding="utf-8", errors="replace"` instead of `text=True`: the Windows locale codec (cp1252) could raise `UnicodeDecodeError` on stray bytes and crash the run for a reason unrelated to memory. The decoded text is only used for the error message.
+  5. `psapi.dll` loaded with `ctypes.WinDLL("psapi", use_last_error=True)`, as the contract names it, with explicit `argtypes`/`restype`. `PROCESS_MEMORY_COUNTERS` declared with `DWORD cb, DWORD PageFaultCount` and eight `SIZE_T` (`c_size_t`) fields; `cb = sizeof(...)` (72 bytes on x64).
+  6. Bytes converted with `PeakWorkingSetSize // 1024` to keep `peak_kib`'s KiB return type, matching the macOS path's integer `// 1024`. The truncation is under 1 KiB (under 0.001 MiB).
+- **Why:** The contract requires no new dependency, the `Popen` + `psapi` route, and reading before the `Popen` object is released.
+- **Rejected alternatives:**
+  - `psutil`: forbidden (new dependency).
+  - `OpenProcess(p.pid)` after exit to avoid the private `_handle`: an extra handle, extra access-right questions (`PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`), and still depends on `Popen` holding its handle to keep the PID valid. `_handle` is the process handle the contract describes; its absence fails closed (W7-D3).
+  - `kernel32.K32GetProcessMemoryInfo`: equivalent, but the contract names `psapi.GetProcessMemoryInfo`.
+
+### W7-D3 — Fail-closed rules on Windows, and the remaining "unsupported OS" refusal
+- **Timestamp:** 2026-12-21 01:11:04 IST
+- **Chose:** `SystemExit` with a clear `rss_check:` message (non-zero exit) when: (a) `ctypes.WinDLL` or `psapi` can't be loaded; (b) the `Popen` has no `_handle`; (c) `GetProcessMemoryInfo` returns 0 (the message includes `GetLastError` from `ctypes.get_last_error()`); (d) the binary exits non-zero (same message shape as the POSIX paths: rc, command, stderr tail); (e) `PeakWorkingSetSize` is 0. The memory call runs before the rc check, but the rc check is still applied, and no number is returned unless all checks pass. The old `else` branch now covers only systems other than Linux, Darwin, and Windows, and its message changed from "no /usr/bin/time on X" to "no peak-memory method on X". It still refuses rather than reporting a number.
+- **Why:** Contract item 1, "fail closed … never report a guessed number". Reading the counters first means the handle-lifetime rule holds no matter which check fails.
+- **Rejected alternatives:** Falling back to a `WorkingSetSize` or `PagefileUsage` value when the peak is zero: that would be a substitute number.
+
+### W7-D4 — Windows CI step: `pwsh`, placed right after encoder parity
+- **Timestamp:** 2026-12-21 01:12:14 IST
+- **Chose:** One new step in `windows-x86_64` only, between "Run BPE encoder parity batch vs tokenizer/bpe.py" and the logits dump step. It uses `shell: pwsh` with the job's standard prologue (`$ErrorActionPreference = "Stop"`, `$PSNativeCommandUseErrorActionPreference = $true`) and an explicit `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` after each of the two commands (`xlm_avx2.exe`, then `xlm.exe`, both `--threads 4 --max-mib 1024`). The name says "peak working set (RSS)" because that is what Windows measures. No other line changed (verified by `diff` against the pristine copy: one hunk, 10 added lines, 0 removed). The `linux` job, triggers, permissions, and `uses:`/SHA lines are untouched.
+- **Why:** Contract item 2. Every other `pwsh` step in the job uses this exact style. `--bin runtime/xlm_avx2.exe` with forward slashes is the same argument form the existing `xcheck.py` and `verify_encoder.py` steps already pass to `subprocess` on this runner.
+- **Not done:** YAML parse check. Neither `pyyaml` nor a YAML tool is in `.venv`, and installing one is outside the contract. The added block copies the indentation of its neighbors.
+
+### W7-D5 — Local verification on macOS, plus a mocked check of the Windows path (scratch only)
+- **Timestamp:** 2026-12-21 01:13:27 IST
+- **Chose:**
+  1. Contract check: `.venv/bin/python runtime/rss_check.py --bin runtime/xlm --threads 4` exits 0 with four PASS rows: q8 118.17 / 185.64, q4 65.67 / 133.19 MiB. Against the pre-edit baseline (W7-D1) the largest change is 0.02 MiB. Against the contract's values the largest gap is 0.03 MiB, well inside ±2 MiB. `diff` against the pristine file shows only 2 removed lines (the old docstring sentence and the old `else` message) and 53 added lines. The `Linux` and `Darwin` branches are byte-identical.
+  2. AST check: there is no `python` on this shell's PATH (zsh reports `operation not permitted: python`, and `whence -a python` finds nothing), so the contract's literal `python -c "import ast…"` could not run. I ran the same one-liner with `python3` (3.14 framework) and `.venv/bin/python`: both exit 0.
+  3. An extra check beyond the contract: a scratch-only harness (`scratch/mock_windows.py`, not in the repo) replaces `ctypes.WinDLL`/`ctypes.get_last_error` with fakes and gives `Popen` a fake `_handle`, then drives `_peak_kib_windows` through six cases. Happy path: the fake peak 123 MiB + 517 B gives 125952 KiB, and the handle, `cb`, and `psapi`/`use_last_error=True` arrive as expected. API failure: exits with `GetLastError=5`. Zero peak: exits. Child rc=1: exits with the POSIX-style message. Missing `_handle`: exits. Missing `WinDLL`: exits.
+  4. Struct size: under the mock, `sizeof(PROCESS_MEMORY_COUNTERS)` is 80 because `wintypes.DWORD` is `c_ulong`, which is 8 bytes on LP64 macOS. On Windows (LLP64) `c_ulong` is 4 bytes, so the size is 72 (the "72 bytes on x64" in W7-D2 refers to Windows). The code passes `sizeof()` for `cb` rather than a literal, so it is correct on Windows either way.
+- **Why:** The real Win32 path can't run here. The mock covers wiring and the fail-closed branches, not Win32 behavior.

@@ -3,7 +3,9 @@
 Builds q8 and q4 (group size 64) D6 models from export.make_random(seed=42), then measures peak RSS with
 /usr/bin/time (-v on Linux, -l on macOS) for a 1-token run and a 1000-token-context run, the same two cases as
 runtime/REPORT.md section 2.2. Exits non-zero if any run fails or any peak exceeds --max-mib.
-Windows has no /usr/bin/time; this script refuses there rather than reporting nothing.
+On Windows (no /usr/bin/time) the peak is PeakWorkingSetSize from psapi.GetProcessMemoryInfo, read with ctypes
+on the child's process handle after it exits (no extra dependency). A failed run, a failed API call, or a zero
+peak exits non-zero; any other OS is refused rather than reported.
 
     python runtime/rss_check.py --bin runtime/xlm --threads 4 --max-mib 1024
 """
@@ -16,6 +18,53 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from runtime.export import DEFAULT_CONFIG, export_xlm, make_random  # noqa: E402
 
 
+def _peak_kib_windows(cmd: list[str]) -> int:
+    """PeakWorkingSetSize of the finished child, in KiB. Fails closed; never returns a guessed number."""
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    try:
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        get_pmi = psapi.GetProcessMemoryInfo
+    except (AttributeError, OSError) as e:
+        raise SystemExit(f"rss_check: cannot load psapi.GetProcessMemoryInfo ({e}); refusing to report a memory number")
+    get_pmi.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
+    get_pmi.restype = wintypes.BOOL
+
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    _, err = p.communicate()
+    # Read the counters while `p` is alive: CPython closes p._handle only when the Popen object is finalized.
+    handle = getattr(p, "_handle", None)
+    if handle is None:
+        raise SystemExit(f"rss_check: Popen has no process handle (rc={p.returncode}); refusing to report a memory number")
+    pmc = PROCESS_MEMORY_COUNTERS()
+    pmc.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+    ok = get_pmi(wintypes.HANDLE(int(handle)), ctypes.byref(pmc), pmc.cb)
+    api_err = ctypes.get_last_error()
+    peak = int(pmc.PeakWorkingSetSize)
+    if p.returncode != 0:
+        raise SystemExit(f"rss_check: run failed (rc={p.returncode}): {' '.join(cmd)}\n{err[-800:]}")
+    if not ok:
+        raise SystemExit(f"rss_check: GetProcessMemoryInfo failed (GetLastError={api_err}): {' '.join(cmd)}")
+    if peak <= 0:
+        raise SystemExit(f"rss_check: GetProcessMemoryInfo returned PeakWorkingSetSize=0: {' '.join(cmd)}")
+    return peak // 1024
+
+
 def peak_kib(cmd: list[str]) -> int:
     system = platform.system()
     if system == "Linux":
@@ -26,8 +75,10 @@ def peak_kib(cmd: list[str]) -> int:
         p = subprocess.run(["/usr/bin/time", "-l", *cmd], capture_output=True, text=True)
         m = re.search(r"(\d+)\s+maximum resident set size", p.stderr)
         kib = int(m.group(1)) // 1024 if m else None
+    elif system == "Windows":
+        return _peak_kib_windows(cmd)
     else:
-        raise SystemExit(f"rss_check: no /usr/bin/time on {system}; refusing to report a memory number")
+        raise SystemExit(f"rss_check: no peak-memory method on {system}; refusing to report a memory number")
     if p.returncode != 0 or kib is None:
         raise SystemExit(f"rss_check: run failed (rc={p.returncode}): {' '.join(cmd)}\n{p.stderr[-800:]}")
     return kib

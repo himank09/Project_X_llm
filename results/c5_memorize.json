@@ -1,0 +1,18 @@
+{
+  "model_params": 110119680,
+  "n_seq": 8,
+  "seq": 256,
+  "lr": 0.0003,
+  "warmup": 10,
+  "max_steps": 400,
+  "target_loss": 0.01,
+  "steps_to_target": 64,
+  "loss_first": 10.5359,
+  "loss_last": 0.008,
+  "teacher_forced_acc": 0.9976,
+  "runtime_greedy_match": "100/100",
+  "runtime_text_head": "LM\n\nSnapshot of where the project stands now. History lives in `CHANGELOG.md`; the file map lives in `FILE_INDEX.",
+  "truth_text_head": "LM\n\nSnapshot of where the project stands now. History lives in `CHANGELOG.md`; the file map lives in `FILE_INDEX.",
+  "wall_s": 17.2,
+  "passed": true
+}

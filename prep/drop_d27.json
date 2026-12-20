@@ -1,0 +1,7 @@
+{
+  "_note": "D27 (Himank, 2026-12-20): drop essay-mill and exam-cheating ads found by the G3 poisoning scan. Applied to both splits of the listed sources only; cosmopedia_v2 is excluded because there the pattern mostly matches harmless text (e.g. children saying 'do my homework').",
+  "name": "d27_essay_mill",
+  "sources": ["fineweb_edu", "finemath"],
+  "pattern": "代写|代考|代做|avatest|作业代|论文代|essay ?writing service|write my (essay|paper)|do my (homework|assignment)|pay someone to (do|write)",
+  "flags": "IGNORECASE"
+}

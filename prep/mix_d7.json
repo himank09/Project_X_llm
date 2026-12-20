@@ -1,0 +1,29 @@
+{
+  "_note": "Approved mix D7 (2026-12-20); OpenStax passes raised from 2 to 3 by D17 (2026-12-20, after dedup left about 118 MB). share = fraction of training tokens; passes = times each selected document is repeated (guardrail: at most 4).",
+  "sources": {
+    "fineweb_edu": {
+      "share": 0.45,
+      "passes": 1
+    },
+    "cosmopedia_v2": {
+      "share": 0.2,
+      "passes": 1
+    },
+    "finemath": {
+      "share": 0.15,
+      "passes": 1
+    },
+    "stack_edu": {
+      "share": 0.1,
+      "passes": 1
+    },
+    "wikipedia": {
+      "share": 0.07,
+      "passes": 1
+    },
+    "openstax": {
+      "share": 0.03,
+      "passes": 3
+    }
+  }
+}

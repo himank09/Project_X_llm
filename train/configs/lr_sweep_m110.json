@@ -1,0 +1,21 @@
+{
+  "_note": "LR sweep for the D6 main run (fit guardrail). Same model, batch, and schedule shape as m110.json over a short horizon. APPROVED by Himank 2026-12-20 (D15): launch once C4 shards exist and gate G3 passes. Estimated 6.3 h or more, about 16 GB of disk.",
+  "base": "train/configs/m110.json",
+  "lrs": [
+    0.0002,
+    0.0004,
+    0.0008,
+    0.0016,
+    0.0032
+  ],
+  "steps": 100,
+  "warmup_steps": 10,
+  "eval_every": 50,
+  "eval_windows": 256,
+  "confirm_top": 2,
+  "confirm_seeds": [
+    1,
+    2
+  ],
+  "out_root": "runs/lr_sweep"
+}

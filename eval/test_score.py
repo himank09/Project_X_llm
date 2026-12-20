@@ -13,6 +13,9 @@ from eval.score import SPACE_INSENSITIVE_EXACT, load_jsonl, score
 
 EVAL_DIR = pathlib.Path(__file__).resolve().parent
 DEV_PATH = EVAL_DIR / "dev.jsonl"
+BANK_PATH = EVAL_DIR / "bank.jsonl"
+# D28: the eval questions are not in the public repo, so a public clone (CI) skips the tests that read them, loudly.
+SEALED_MISSING = "sealed eval file not in this checkout (D28: eval questions are unpublished)"
 
 
 class TestEvalScorer(unittest.TestCase):
@@ -180,6 +183,7 @@ class TestEvalScorer(unittest.TestCase):
         self.assertAlmostEqual(pi["m-sci-latex"]["extracted_value"], 1.5e-4)
 
     # Compound test 3: end-to-end integration on eval/dev.jsonl + fail-closed schema checks
+    @unittest.skipUnless(DEV_PATH.exists(), SEALED_MISSING)
     def test_03_dev_split_oracle_and_fail_closed(self) -> None:
         dev_items = load_jsonl(DEV_PATH)
         self.assertEqual(len(dev_items), 80)
@@ -230,11 +234,10 @@ class TestEvalScorer(unittest.TestCase):
                 score([bad], {bad["id"]: "10"})
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SpaceInsensitiveExactTest(unittest.TestCase):
+    @unittest.skipUnless(BANK_PATH.exists(), SEALED_MISSING)
     def test_three_symbolic_items_ignore_spacing_only(self):
         items = {i["id"]: i for i in load_jsonl(pathlib.Path(__file__).with_name("bank.jsonl"))}
         for iid in ("math-0015", "math-0031", "math-0032"):
@@ -250,3 +253,6 @@ class SpaceInsensitiveExactTest(unittest.TestCase):
         other = next(i for i in items.values() if i["scoring"] == "exact" and i["id"] not in SPACE_INSENSITIVE_EXACT and len(i["reference"]) > 2)
         broken = other["reference"][:1] + " " + other["reference"][1:]
         self.assertEqual(score([other], {other["id"]: broken})["per_item"][other["id"]]["score"], 0)
+
+if __name__ == "__main__":
+    unittest.main()

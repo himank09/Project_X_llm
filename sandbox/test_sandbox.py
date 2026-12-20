@@ -753,6 +753,7 @@ raise RuntimeError("all ctypes escapes blocked")
             png_pixel_std(bomb_png)
 
     # 26. Rubric harness check: all 21 Python references from eval/bank.jsonl
+    @unittest.skipUnless((_REPO_ROOT / "eval" / "bank.jsonl").exists(), "eval/bank.jsonl not in this checkout (D28: eval questions are unpublished)")
     def test_26_rubric_21_references(self) -> None:
         refs = load_python_rubric_references()
         self.assertEqual(len(refs), 21, msg=f"Expected 21 Python rubric refs, got {len(refs)}")

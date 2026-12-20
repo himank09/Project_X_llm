@@ -494,3 +494,8 @@ release and model card (S1-H), and the pre-ship review (C10).
   - `sft_data/authored/heldout_*.jsonl` is C9's held-out safety set;
   - the main session's in-progress C8 files under `sft_data/`.
 - CI only runs on runtime paths, so the Python code was verified by the local suite run, not by CI.
+
+### W7 verified on real Windows (CI run 50671490450 on `84ef9d0`, 2026-12-21 ~01:25 IST)
+
+- Full D6 model: Windows AMD64 q8 116.93 / 186.71 MiB and q4 64.43 / 134.21 MiB (short / 1000-token context). The portable build is within 0.6 MiB. Linux in the same run: 115.44 / 185.36 and 63.0 / 132.82. Mac: 118.17 / 185.67 and 65.69 / 133.2. **The 16 GB target is now measured on all three OSes; peak is under 190 MiB everywhere.**
+- Python CI (new): 9 of 10 suites passed on the first full run. The sandbox suite refused because CI had no project `.venv`, and the sandbox pins that interpreter by design. CI now builds `.venv` and runs every suite through it; a clean-clone check with a fresh venv passes (1 skip). The 4 NOT_RUN suites still need skips from the main session.

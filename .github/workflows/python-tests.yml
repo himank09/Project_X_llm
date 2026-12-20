@@ -44,8 +44,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          # The sandbox (S1-G) only runs code with the project's .venv interpreter, by design, so CI uses one too.
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements.txt
 
       - name: Build the C runtime (needed by model/test_model.py)
         shell: bash
@@ -79,7 +81,7 @@ jobs:
           for t in "${suites[@]}"; do
             echo "::group::$t"
             start=$(date +%s)
-            python -W ignore -m unittest -v "$t"
+            .venv/bin/python -W ignore -m unittest -v "$t"
             rc=$?
             echo "::endgroup::"
             echo "$t rc=$rc $(( $(date +%s) - start ))s"

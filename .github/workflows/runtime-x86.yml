@@ -126,6 +126,13 @@ jobs:
             --batch-size 100 \
             --max-seconds 300
 
+      - name: Measure peak RSS on the full-size D6 model (q8 and q4, short and 1000-token context)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python runtime/rss_check.py --bin runtime/xlm_gcc_avx2 --threads 4 --max-mib 1024
+          python runtime/rss_check.py --bin runtime/xlm_gcc_portable --threads 4 --max-mib 1024
+
       - name: Dump 3x3x3 cross-platform logits JSON artifacts (gcc AVX2, clang AVX2, gcc portable)
         shell: bash
         run: |

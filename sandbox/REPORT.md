@@ -100,25 +100,25 @@ All 21 Python rubric references (`14` `coding` + `7` `design_rendering` matplotl
 
 | # | Item ID | Subject | Status | Return Code | Wall Time (s) | Collected PNG | PNG Bytes | Dimensions | `pixel_std` |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | `coding-0017` | `coding` | `ok` | `0` | `0.031` | — | — | — | — |
-| 2 | `coding-0018` | `coding` | `ok` | `0` | `0.033` | — | — | — | — |
+| 1 | `(sealed)` | `coding` | `ok` | `0` | `0.031` | — | — | — | — |
+| 2 | `(sealed)` | `coding` | `ok` | `0` | `0.033` | — | — | — | — |
 | 3 | `coding-0019` | `coding` | `ok` | `0` | `0.033` | — | — | — | — |
 | 4 | `coding-0020` | `coding` | `ok` | `0` | `0.027` | — | — | — | — |
 | 5 | `coding-0021` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
-| 6 | `coding-0022` | `coding` | `ok` | `0` | `0.028` | — | — | — | — |
-| 7 | `coding-0023` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
-| 8 | `coding-0024` | `coding` | `ok` | `0` | `0.029` | — | — | — | — |
+| 6 | `(sealed)` | `coding` | `ok` | `0` | `0.028` | — | — | — | — |
+| 7 | `(sealed)` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
+| 8 | `(sealed)` | `coding` | `ok` | `0` | `0.029` | — | — | — | — |
 | 9 | `coding-0025` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
 | 10 | `coding-0026` | `coding` | `ok` | `0` | `0.042` | — | — | — | — |
 | 11 | `coding-0027` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
-| 12 | `coding-0028` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
+| 12 | `(sealed)` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
 | 13 | `coding-0029` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
-| 14 | `coding-0030` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
+| 14 | `(sealed)` | `coding` | `ok` | `0` | `0.030` | — | — | — | — |
 | 15 | `design-0004` | `design_rendering` | `ok` | `0` | `0.489` | `parabola.png` | `34857` | `843×680` | `31.88` |
-| 16 | `design-0005` | `design_rendering` | `ok` | `0` | `0.589` | `scores.png` | `24626` | `856×680` | `111.43` |
-| 17 | `design-0006` | `design_rendering` | `ok` | `0` | `0.498` | `scatter.png` | `24729` | `843×680` | `31.34` |
-| 18 | `design-0012` | `design_rendering` | `ok` | `0` | `0.495` | `trig.png` | `62975` | `881×680` | `35.52` |
-| 19 | `design-0013` | `design_rendering` | `ok` | `0` | `0.654` | `hist.png` | `30926` | `856×680` | `72.53` |
+| 16 | `(sealed)` | `design_rendering` | `ok` | `0` | `0.589` | `scores.png` | `(sealed)` | `856×680` | `111.43` |
+| 17 | `(sealed)` | `design_rendering` | `ok` | `0` | `0.498` | `scatter.png` | `(sealed)` | `843×680` | `31.34` |
+| 18 | `(sealed)` | `design_rendering` | `ok` | `0` | `0.495` | `trig.png` | `(sealed)` | `881×680` | `35.52` |
+| 19 | `(sealed)` | `design_rendering` | `ok` | `0` | `0.654` | `hist.png` | `(sealed)` | `856×680` | `72.53` |
 | 20 | `design-0014` | `design_rendering` | `ok` | `0` | `0.583` | `exp_scales.png` | `51653` | `1350×600` | `32.60` |
 | 21 | `design-0018` | `design_rendering` | `ok` | `0` | `0.534` | `ohms_fit.png` | `43721` | `830×680` | `36.16` |
 

@@ -57,3 +57,14 @@ eval/report.jsonl
 # Frozen pre-W* comparison binaries: compiled macOS build artifacts, useless on Linux/Windows.
 # The x86 workflow's own header says its pre-W* comparison tests skip when these are absent.
 runtime/xlm_preW*
+
+# D28 extension: internal notes about the eval bank describe sealed reporting items in prose,
+# and eval/REPORT.md quotes prompts outright. They stay local, like the questions themselves.
+eval/DECISIONS.md
+eval/REPORT.md
+
+# C8 built data: 244 MB of derived conversations. sft_data/MANIFEST.json records both files'
+# SHA-256 and every count, and sft_data/prepare.py rebuilds them byte-identically from the
+# hash-pinned sources, so the repo stays reproducible without carrying the bulk.
+sft_data/train.jsonl
+sft_data/val.jsonl

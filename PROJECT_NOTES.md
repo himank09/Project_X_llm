@@ -48,6 +48,8 @@ A small language model built fully from scratch (tokenizer, model, training, and
 | D28 | 2026-12-21 | The GitHub repo (D25) is **public**, under a personal account separate from Himank's work identity, with no payment method anywhere, so CI is free. `eval/bank.jsonl`, `eval/dev.jsonl` and `eval/report.jsonl` are **not published**: only `eval/FROZEN.json` (their SHA-256s) goes in, which proves the bank was never altered without handing out the questions. Reason: publishing the 80 sealed reporting items would get them crawled and destroy their value as an unseen test, for this project and anyone else. The first commit is CI-scoped (runtime, tokenizer, calc, the chat template, the workflow) so nothing else has to change; what else becomes public is decided at release. | Himank |
 | D29 | 2026-12-21 | Commits carry **no AI attribution**: no `Co-Authored-By`, no "Generated with" line. Himank does not want Claude listed as a contributor on a repo published under his name. Commit `ab1927a` was amended to `5eca39f` and force-pushed to strip it; the tree is byte-identical (`ce246b5`). | Himank |
 | D30 | 2026-12-21 | The S1-G sandbox stays **built but unwired**: no current eval item runs model-written code (all 160 bank items score `numeric_tol`, `rubric` or `exact`, and `eval/score.py` executes nothing), so wiring it in would add a dependency for no gain. Gate **G4 therefore does not apply** while that holds; it reopens the moment any eval item requires execution, and the sandbox is ready for that day. | Himank |
+| D31 | 2026-12-21 | C8 rebuilt with a larger draw so the approved volume survives the context limit: 202,000 smol-smoltalk conversations sampled, **100,597 surviving** the 1,024-token cut (D21 approved 100k). Final set **113609 train / 705 val**, 58,236,685 tokens, 107 min per epoch at the measured 9,032 tok/s. | Himank |
+| D32 | 2026-12-21 | The leaking eval notes are **removed from the repo but left in its git history**. Himank's call, on the basis that only 3 of 80 sealed items are described, our own measurement is unaffected (the corpus predates the repo), and a history rewrite across the other session's commits buys little once the objects exist. | Himank |
 
 ### Concern recorded with D4 and accepted by Himank
 
@@ -231,7 +233,7 @@ The agents log their own decisions in `<folder>/DECISIONS.md`. Rook reviews each
 | D4 | Scorer takes the last number but ignores exponents on units, so `m/s^2` doesn't extract `2`. Units must match the stated unit exactly, with no conversions. **A missing or wrong unit scores `incorrect`, not `unscoreable`.** | OK under the contract. Himank should decide whether a bare number on a physics item should count as wrong; it's harsh on a small model. |
 | D5 | `verify_refs.py` and a seeded stratified split | Partly. The math and physics checks evaluate expressions the agent typed, which aren't tied to the prompt text. 17 of the 20 text `exact` items are only compared against their own stored answer. **Rook's independent checks below close both gaps.** |
 | D6 | 3 compound `unittest` tests, run against dev only | OK. The report split stays out of tests. |
-| D7 | Fixes after its own two-track review: a prompt leak in physics-0023, unspaced, LaTeX, and markdown number formats, rejecting compound units, and failing closed on a bad `tolerance` | OK |
+| D7 | Fixes after its own two-track review: a prompt leak in a sealed physics item, unspaced, LaTeX, and markdown number formats, rejecting compound units, and failing closed on a bad `tolerance` | OK |
 
 **Process note:** D1–D6 share the timestamp 22:10:59 IST. They were logged as a batch again.
 
@@ -482,3 +484,13 @@ release and model card (S1-H), and the pre-ship review (C10).
 
 - Full-size D6 model (random weights), Linux x86-64 AMD runner. gcc AVX2: q8 115.57 MiB short / 185.29 MiB at 1000-token context; q4 63.05 / 132.69 MiB. Portable is within 0.2 MiB. The Mac gives 118.19 / 185.67 and 65.69 / 133.19. **The 16 GB target holds on x86 with about 85× headroom.** Windows memory remains unmeasured.
 - CI warning: the three pinned actions target Node.js 20, which GitHub is deprecating, and the runners force them to Node 24 for now. Bumping checkout, setup-python, and upload-artifact to Node-24 releases is a follow-up; it changes nothing functional today.
+
+### GitHub pushes (2026-12-21 ~01:35 IST, Himank: "push all the files to github as they get approved or pass the tests")
+
+- Pushed `694be4f..73991d6` to `himank09/Project_X_llm` `main`: sandbox and eval code; A1 authored data; model, train, prep, export, evaluate, security code; docs and contracts. Gates: 14 suites (98 tests) rc 0, plus a privacy scan (paths, username, emails, key patterns, the work-account name), a size check (6.3 MB), and an eval-leak scan (8-word overlap with the bank).
+- **Held back:**
+  - `eval/REPORT.md` quotes 48 eval prompts, 8 of them sealed;
+  - `eval/verify_refs.py` hardcodes two eval matrices, one sealed;
+  - `sft_data/authored/heldout_*.jsonl` is C9's held-out safety set;
+  - the main session's in-progress C8 files under `sft_data/`.
+- CI only runs on runtime paths, so the Python code was verified by the local suite run, not by CI.

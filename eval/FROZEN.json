@@ -1,0 +1,15 @@
+{
+ "frozen_at": "2026-12-20T21:36:22+05:30",
+ "decision": "D19 (Himank: 'Edit first, then freeze'). Section 5 answers: keep design_rendering and unit \"\"; no dev/report rebalancing (dev items already read must not move); math-0015/0031/0032 scored whitespace-insensitive in score.py (bank text unchanged); all 7 matplotlib references rendered with matplotlib 3.11.2.",
+ "sha256": {
+  "eval/bank.jsonl": "261fb01c3e0402ef321269b0c89a7b921048d38046b8221a047690af30b4bd9d",
+  "eval/dev.jsonl": "3bb7a0b31ee0d59e514d7a8c33d55b1e00950405ed16e2ecb0347d2125fbde1a",
+  "eval/report.jsonl": "79675e2fe64aa88a9c4dd8a0342759635ee92f6bbdcb7bec2394e4b8f2cc2fba"
+ },
+ "counts": {
+  "bank": 160,
+  "dev": 80,
+  "report": 80
+ },
+ "rule": "These three files are read-only. Any change needs Himank's OK, then a C1 phase 2-5 rerun and a C4 rerun, since decontamination is pinned to bank sha256."
+}

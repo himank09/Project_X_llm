@@ -1,0 +1,238 @@
+# Contract W5 (D20, D25): Real x86-64 Linux & Windows verification of the C11 runtime.
+#
+# Documented test_runtime.py platform skips on x86-64 CI:
+#   - test_01_numpy_vs_mlx_cpu: skipped on Linux and Windows (MLX is macOS Apple Silicon only).
+#   - test_12 / test_15 / test_18 / test_22 pre-W* binary comparisons: skipped when macOS
+#     xlm_preW3 / xlm_preW4 / xlm_preW5 / xlm_preW6 baseline binaries are absent.
+#   - test_16 & test_19 raw invalid-UTF-8 bytes in argv: on Windows (CreateProcessW takes
+#     UTF-16 LPCWSTR), tested via --text-file and --calc-eval-batch instead of raw-byte argv.
+#
+# Action SHAs below are pinned by full 40-char commit SHA; verify against GitHub before
+# first push (W5 was authored offline with no network access).
+
+name: Runtime x86-64 (Linux & Windows)
+
+on:
+  push:
+    paths:
+      - "runtime/**"
+      - "calc/**"
+      - "tokenizer/**"
+      - "train/sft/template.py"
+      - ".github/workflows/runtime-x86.yml"
+  pull_request:
+    paths:
+      - "runtime/**"
+      - "calc/**"
+      - "tokenizer/**"
+      - "train/sft/template.py"
+      - ".github/workflows/runtime-x86.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86_64:
+    name: Linux x86-64 (gcc & clang)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:abort_on_error=1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.14 (Unicode 16.0.0)
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.14"
+
+      - name: Install runtime test dependency (numpy)
+        shell: bash
+        run: python -m pip install --disable-pip-version-check numpy==2.5.5
+
+      - name: Inspect runner toolchain and CPU flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -a
+          gcc --version | head -n 1
+          clang --version | head -n 1
+          lscpu | grep -E "Model name|Flags" || true
+
+      - name: Build all Linux x86-64 targets (default, gcc, clang)
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C runtime clean linux-all
+
+      - name: Run --selftest across every Linux target (first real AVX2 check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for bin in xlm xlm_st xlm_portable xlm_asan xlm_gcc_portable xlm_gcc_asan xlm_clang_portable xlm_clang_asan; do
+            out="$(./runtime/"$bin" --selftest)"
+            echo "$bin: $out"
+            case "$out" in
+              *"SELFTEST "*" PASS") ;;
+              *) echo "error: $bin --selftest did not PASS" >&2; exit 1 ;;
+            esac
+          done
+          for bin in xlm_x86_avx2 xlm_gcc_avx2 xlm_clang_avx2; do
+            out="$(./runtime/"$bin" --selftest)"
+            echo "$bin: $out"
+            case "$out" in
+              *"backend=avx2+fma"*" PASS") ;;
+              *) echo "error: $bin --selftest did not report backend=avx2+fma PASS" >&2; exit 1 ;;
+            esac
+          done
+
+      - name: Run runtime/test_runtime.py (AVX2 primary + ASan/UBSan)
+        shell: bash
+        env:
+          XLM_SKIP_BUILD: "1"
+          XLM_BIN: runtime/xlm_x86_avx2
+        run: |
+          set -euo pipefail
+          python -m unittest -v runtime/test_runtime.py
+
+      - name: Run calc-eval parity batch vs calc.calc()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python runtime/xcheck.py calc-parity --bin runtime/xlm_gcc_avx2 --count 2000
+          python runtime/xcheck.py calc-parity --bin runtime/xlm_clang_avx2 --count 2000
+
+      - name: Run BPE encoder parity batch vs tokenizer/bpe.py
+        shell: bash
+        run: |
+          set -euo pipefail
+          python runtime/verify_encoder.py --skip-build --parity-only --bin runtime/xlm_x86_avx2 --asan --asan-bin runtime/xlm_asan
+
+      - name: Run short ASan/UBSan fuzz pass on Linux
+        shell: bash
+        run: |
+          set -euo pipefail
+          python runtime/fuzz.py \
+            --file-cases 400 \
+            --cli-cases 100 \
+            --q4-cases 100 \
+            --chat-cases 100 \
+            --calc-eval-cases 500 \
+            --calc-gen-cases 100 \
+            --workers 4 \
+            --batch-size 100 \
+            --max-seconds 300
+
+      - name: Dump 3x3x3 cross-platform logits JSON artifacts (gcc AVX2, clang AVX2, gcc portable)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          python runtime/xcheck.py dump --bin runtime/xlm_gcc_avx2 --out artifacts/logits_linux_gcc_avx2.json --label linux-x86_64-gcc-avx2
+          python runtime/xcheck.py dump --bin runtime/xlm_clang_avx2 --out artifacts/logits_linux_clang_avx2.json --label linux-x86_64-clang-avx2
+          python runtime/xcheck.py dump --bin runtime/xlm_gcc_portable --out artifacts/logits_linux_gcc_portable.json --label linux-x86_64-gcc-portable
+          python runtime/xcheck.py compare artifacts/logits_linux_gcc_portable.json artifacts/logits_linux_gcc_avx2.json artifacts/logits_linux_clang_avx2.json
+
+      - name: Upload Linux logits JSON artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-logits-linux-x86_64
+          path: artifacts/logits_linux_*.json
+          if-no-files-found: error
+
+  windows-x86_64:
+    name: Windows x86-64 (clang-cl)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      ASAN_OPTIONS: halt_on_error=1:abort_on_error=1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.14 (Unicode 16.0.0)
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.14"
+
+      - name: Install runtime test dependency (numpy)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --disable-pip-version-check numpy==2.5.5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build all Windows targets with runtime/build_windows.bat (clang-cl)
+        shell: cmd
+        run: |
+          call runtime\build_windows.bat
+          if errorlevel 1 exit /b 1
+
+      - name: Run --selftest across every Windows target (portable, AVX2, ST, ASan)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($bin in @("xlm.exe", "xlm_st.exe", "xlm_asan.exe")) {
+            $out = & ".\runtime\$bin" --selftest
+            if ($LASTEXITCODE -ne 0) { throw "$bin --selftest exited $LASTEXITCODE" }
+            Write-Host "${bin}: $out"
+            if ($out -notmatch "SELFTEST .* PASS") { throw "$bin --selftest did not PASS: $out" }
+          }
+          $avxOut = & ".\runtime\xlm_avx2.exe" --selftest
+          if ($LASTEXITCODE -ne 0) { throw "xlm_avx2.exe --selftest exited $LASTEXITCODE" }
+          Write-Host "xlm_avx2.exe: $avxOut"
+          if ($avxOut -notmatch "backend=avx2\+fma.*PASS") { throw "xlm_avx2.exe did not report backend=avx2+fma PASS: $avxOut" }
+
+      - name: Run runtime/test_runtime.py (AVX2 primary + portable + ST + ASan)
+        shell: pwsh
+        env:
+          XLM_SKIP_BUILD: "1"
+          XLM_BIN: runtime\xlm_avx2.exe
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m unittest -v runtime/test_runtime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run calc-eval parity batch vs calc.calc()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python runtime/xcheck.py calc-parity --bin runtime/xlm_avx2.exe --count 2000
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python runtime/xcheck.py calc-parity --bin runtime/xlm_asan.exe --count 2000
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run BPE encoder parity batch vs tokenizer/bpe.py
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python runtime/verify_encoder.py --skip-build --parity-only --bin runtime/xlm_avx2.exe --asan --asan-bin runtime/xlm_asan.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Dump 3x3x3 cross-platform logits JSON artifacts (clang-cl AVX2 & portable)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          python runtime/xcheck.py dump --bin runtime/xlm_avx2.exe --out artifacts/logits_windows_avx2.json --label windows-x86_64-clangcl-avx2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python runtime/xcheck.py dump --bin runtime/xlm.exe --out artifacts/logits_windows_portable.json --label windows-x86_64-clangcl-portable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python runtime/xcheck.py compare artifacts/logits_windows_portable.json artifacts/logits_windows_avx2.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows logits JSON artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-logits-windows-x86_64
+          path: artifacts/logits_windows_*.json
+          if-no-files-found: error

@@ -1,0 +1,59 @@
+# Security protocol S1-D (SECURITY.md). Large, generated, or private files never go into git.
+
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+
+# Data: downloads, cleaned text, token shards, and tokenizer artifacts
+data/
+
+# Training outputs: checkpoints, snapshots, and weights in any format
+runs/
+*.safetensors
+*.xlm
+*.vocab
+*.npz
+
+# Logs (measurements cited in the docs are summarized in PROJECT_NOTES.md)
+logs/
+
+# Built C runtime binaries and debug symbols (sources stay tracked)
+runtime/xlm
+runtime/xlm_st
+runtime/xlm_portable
+runtime/xlm_asan
+runtime/xlm_x86_avx2*
+*.dSYM/
+
+# Secrets: never commit, whatever the file says
+.env
+.env.*
+*.pem
+*.key
+*.p12
+credentials*
+secrets*
+*token*.json
+!tokenizer*.json
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Poisoning-scan raw output: 25 MB per run (every repeated passage with its decoded text).
+# The human-readable poison_scan.md and the REVIEW.md verdict are committed; this is not.
+security/reports/*/poison_scan.json
+sandbox/**/__pycache__/
+artifacts/
+
+# D28: the eval questions are not published. Only eval/FROZEN.json (their SHA-256s) is committed,
+# so the bank's integrity is verifiable without putting the 80 sealed reporting items on the web.
+eval/bank.jsonl
+eval/dev.jsonl
+eval/report.jsonl
+
+# Frozen pre-W* comparison binaries: compiled macOS build artifacts, useless on Linux/Windows.
+# The x86 workflow's own header says its pre-W* comparison tests skip when these are absent.
+runtime/xlm_preW*

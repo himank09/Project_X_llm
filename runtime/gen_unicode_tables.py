@@ -1,0 +1,221 @@
+"""Generate runtime/unicode_tables.h from Python's pinned unicodedata database.
+
+Implements Contract W2 item 5:
+- Pins unicodedata.unidata_version == "16.0.0"
+- Derives the 5 mutually exclusive character classes required by
+  tokenizer/bpe.py DEFAULT_PATTERN purely from unicodedata
+- Verifies 100% agreement across all 1,112,064 Unicode scalar values against
+  Python's `re` engine (including Unicode case-folding for contractions)
+- Emits a compact 2-stage O(1) lookup table (21,376 bytes) to runtime/unicode_tables.h
+
+Usage:
+    .venv/bin/python runtime/gen_unicode_tables.py
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import re
+import unicodedata
+
+PINNED_UNICODE_VERSION = "16.0.0"
+
+UCLS_LETTER = 0   # [^\W\d_]
+UCLS_DIGIT = 1    # \d
+UCLS_NEWLINE = 2  # [\r\n]
+UCLS_HSPACE = 3   # [^\S\r\n]
+UCLS_PUNCT = 4    # (?:[^\s\w]|_)
+
+NUM_CODEPOINTS = 0x110000
+BLOCK_SIZE = 256
+NUM_BLOCKS = NUM_CODEPOINTS // BLOCK_SIZE
+
+
+def classify_codepoint(cp: int) -> int:
+    """Classify a codepoint 0..0x10FFFF into one of the 5 DEFAULT_PATTERN classes."""
+    if cp == 0x0A or cp == 0x0D:
+        return UCLS_NEWLINE
+    if 0xD800 <= cp <= 0xDFFF:
+        return UCLS_PUNCT
+    ch = chr(cp)
+    cat = unicodedata.category(ch)
+    if cat == "Nd":
+        return UCLS_DIGIT
+    if cat[0] == "L" or cat in ("Nl", "No"):
+        return UCLS_LETTER
+    if cat in ("Zs", "Zl", "Zp") or unicodedata.bidirectional(ch) in ("WS", "B", "S"):
+        return UCLS_HSPACE
+    return UCLS_PUNCT
+
+
+def verify_against_python_re(classes: list[int]) -> None:
+    """Verify 0 mismatches against Python's `re` across all 1,112,064 scalar values."""
+    re_letter = re.compile(r"[^\W\d_]")
+    re_digit = re.compile(r"\d")
+    re_newline = re.compile(r"[\r\n]")
+    re_hspace = re.compile(r"[^\S\r\n]")
+    re_punct = re.compile(r"(?:[^\s\w]|_)")
+
+    for cp in range(NUM_CODEPOINTS):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        ch = chr(cp)
+        cls = classes[cp]
+        if re_letter.fullmatch(ch):
+            exp = UCLS_LETTER
+        elif re_digit.fullmatch(ch):
+            exp = UCLS_DIGIT
+        elif re_newline.fullmatch(ch):
+            exp = UCLS_NEWLINE
+        elif re_hspace.fullmatch(ch):
+            exp = UCLS_HSPACE
+        elif re_punct.fullmatch(ch):
+            exp = UCLS_PUNCT
+        else:
+            raise AssertionError(f"Unclassified scalar U+{cp:04X}")
+        if cls != exp:
+            raise AssertionError(
+                f"Class mismatch at U+{cp:04X} ({unicodedata.category(ch)}): "
+                f"unicodedata={cls} != re={exp}"
+            )
+
+    # Also verify exact Unicode case-folding sets for (?i:'s|'t|'re|'ve|'m|'ll|'d)
+    expected_folds = {
+        "'": [0x27],
+        "s": [0x53, 0x73, 0x017F],
+        "t": [0x54, 0x74],
+        "r": [0x52, 0x72],
+        "e": [0x45, 0x65],
+        "v": [0x56, 0x76],
+        "l": [0x4C, 0x6C],
+        "m": [0x4D, 0x6D],
+        "d": [0x44, 0x64],
+    }
+    for ch, exp_cps in expected_folds.items():
+        pat = re.compile(f"(?i:{re.escape(ch)})")
+        got_cps = [
+            cp
+            for cp in range(NUM_CODEPOINTS)
+            if not (0xD800 <= cp <= 0xDFFF) and pat.fullmatch(chr(cp))
+        ]
+        if got_cps != exp_cps:
+            raise AssertionError(
+                f"Case-fold set changed for (?i:{ch!r}): got {got_cps}, expected {exp_cps}"
+            )
+
+
+def _format_u8_array(values: list[int], per_line: int = 16, indent: str = "    ") -> str:
+    lines: list[str] = []
+    for i in range(0, len(values), per_line):
+        chunk = values[i : i + per_line]
+        lines.append(indent + ", ".join(f"0x{v:02X}U" for v in chunk))
+    return ",\n".join(lines)
+
+
+def generate_header() -> str:
+    classes = [classify_codepoint(cp) for cp in range(NUM_CODEPOINTS)]
+    verify_against_python_re(classes)
+
+    block_map: dict[bytes, int] = {}
+    unique_blocks: list[bytes] = []
+    stage1: list[int] = []
+
+    for blk_idx in range(NUM_BLOCKS):
+        base = blk_idx * BLOCK_SIZE
+        packed = bytearray(BLOCK_SIZE // 2)
+        for j in range(0, BLOCK_SIZE, 2):
+            lo = classes[base + j] & 0x0F
+            hi = classes[base + j + 1] & 0x0F
+            packed[j // 2] = lo | (hi << 4)
+        b_key = bytes(packed)
+        idx = block_map.get(b_key)
+        if idx is None:
+            idx = len(unique_blocks)
+            block_map[b_key] = idx
+            unique_blocks.append(b_key)
+        stage1.append(idx)
+
+    if len(unique_blocks) > 256:
+        raise RuntimeError(
+            f"Too many unique blocks ({len(unique_blocks)}) for uint8_t stage1 index"
+        )
+
+    stage2_rows: list[str] = []
+    for blk in unique_blocks:
+        body = _format_u8_array(list(blk), per_line=16, indent="        ")
+        stage2_rows.append("    {\n" + body + "\n    }")
+
+    total_bytes = len(stage1) + len(unique_blocks) * (BLOCK_SIZE // 2)
+    return f"""/*
+ * AUTO-GENERATED by runtime/gen_unicode_tables.py — DO NOT EDIT BY HAND.
+ * Pinned Python unicodedata.unidata_version: {PINNED_UNICODE_VERSION}
+ * Verified 0 mismatches across all 1,112,064 Unicode scalar values against Python `re`.
+ * Total table footprint: {total_bytes} bytes ({len(stage1)} B stage1 + {len(unique_blocks)} x 128 B stage2).
+ */
+
+#ifndef XLM_UNICODE_TABLES_H
+#define XLM_UNICODE_TABLES_H
+
+#include <stdint.h>
+
+#define XLM_UNICODE_VERSION "{PINNED_UNICODE_VERSION}"
+
+#define XLM_UCLS_LETTER  0U
+#define XLM_UCLS_DIGIT   1U
+#define XLM_UCLS_NEWLINE 2U
+#define XLM_UCLS_HSPACE  3U
+#define XLM_UCLS_PUNCT   4U
+
+static const uint8_t XLM_UNICODE_STAGE1[{len(stage1)}] = {{
+{_format_u8_array(stage1, per_line=16, indent="    ")}
+}};
+
+static const uint8_t XLM_UNICODE_STAGE2[{len(unique_blocks)}][{BLOCK_SIZE // 2}] = {{
+{",\\n".join(stage2_rows).replace("\\n", chr(10))}
+}};
+
+static inline uint32_t xlm_unicode_class(uint32_t cp) {{
+    if (cp > 0x10FFFFU) {{
+        return XLM_UCLS_PUNCT;
+    }}
+    uint32_t blk = (uint32_t)XLM_UNICODE_STAGE1[cp >> 8];
+    uint8_t packed = XLM_UNICODE_STAGE2[blk][(cp & 0xFFU) >> 1];
+    return (cp & 1U) ? ((uint32_t)(packed >> 4) & 0x0FU) : ((uint32_t)packed & 0x0FU);
+}}
+
+#endif /* XLM_UNICODE_TABLES_H */
+"""
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Generate runtime/unicode_tables.h")
+    ap.add_argument(
+        "--output",
+        type=Path,
+        default=Path(__file__).resolve().parent / "unicode_tables.h",
+        help="Output C header path",
+    )
+    ap.add_argument(
+        "--allow-version-mismatch",
+        action="store_true",
+        help="Allow running when unicodedata.unidata_version != PINNED_UNICODE_VERSION",
+    )
+    args = ap.parse_args()
+
+    actual_ver = unicodedata.unidata_version
+    if actual_ver != PINNED_UNICODE_VERSION and not args.allow_version_mismatch:
+        raise RuntimeError(
+            f"Pinned Unicode version is {PINNED_UNICODE_VERSION}, "
+            f"but Python unicodedata has {actual_ver}"
+        )
+
+    header_src = generate_header()
+    args.output.write_text(header_src, encoding="utf-8", newline="\n")
+    print(
+        f"Wrote {args.output} ({len(header_src):,} bytes source, Unicode {actual_ver})"
+    )
+
+
+if __name__ == "__main__":
+    main()

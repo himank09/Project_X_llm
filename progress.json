@@ -1,0 +1,437 @@
+{
+  "_note": "Source of truth for the progress tracker. One entry per concrete deliverable. status: done (finished and verified), running (in progress now), todo. Regenerate with: .venv/bin/python tools/progress.py. The script cross-checks this file against the chunk table and gate table in PROJECT_NOTES.md and the action items in SECURITY.md.",
+  "areas": [
+    {
+      "name": "Data",
+      "items": [
+        {
+          "id": "c1-fetch",
+          "refs": [
+            "C1"
+          ],
+          "name": "Download all 6 sources (within 10 GB cap)",
+          "status": "done"
+        },
+        {
+          "id": "c1-process",
+          "refs": [
+            "C1"
+          ],
+          "name": "Filter, dedup, decontaminate, scrub personal data, write output",
+          "status": "done"
+        },
+        {
+          "id": "c1-verify",
+          "refs": [
+            "C1"
+          ],
+          "name": "Independent verification of C1 output",
+          "status": "done"
+        },
+        {
+          "id": "c2",
+          "refs": [
+            "C2"
+          ],
+          "name": "BPE tokenizer (built and verified)",
+          "status": "done"
+        },
+        {
+          "id": "c4-script",
+          "refs": [
+            "C4"
+          ],
+          "name": "Tokenizing script, mix and passes (D7, D17)",
+          "status": "done"
+        },
+        {
+          "id": "c4-run",
+          "refs": [
+            "C4"
+          ],
+          "name": "Tokenize the real corpus into training shards",
+          "status": "done"
+        }
+      ]
+    },
+    {
+      "name": "Model and training",
+      "items": [
+        {
+          "id": "c0",
+          "refs": [
+            "C0"
+          ],
+          "name": "Stage 0 benchmark: framework and size",
+          "status": "done"
+        },
+        {
+          "id": "c5",
+          "refs": [
+            "C5"
+          ],
+          "name": "Model plus memorization check",
+          "status": "done"
+        },
+        {
+          "id": "c6-loop",
+          "refs": [
+            "C6"
+          ],
+          "name": "Training loop: resume, checkpoints, logging",
+          "status": "done"
+        },
+        {
+          "id": "c6-sweep-tool",
+          "refs": [
+            "C6"
+          ],
+          "name": "Learning-rate sweep tooling",
+          "status": "done"
+        },
+        {
+          "id": "c6-sweep-run",
+          "refs": [
+            "C6"
+          ],
+          "name": "Learning-rate sweep run (D15)",
+          "status": "running",
+          "est_hours": 6.3,
+          "who": "Rook: started 23:35, 9 runs, ~6.4 h (ETA about 06:00 IST)"
+        },
+        {
+          "id": "c6-main",
+          "refs": [
+            "C6"
+          ],
+          "name": "Main pretraining run (110M, 2.2B tokens)",
+          "status": "todo",
+          "est_hours": 58.8
+        },
+        {
+          "id": "sweep-edge",
+          "refs": [
+            "C6"
+          ],
+          "name": "LR sweep extends once past an edge result, then asks (D22)",
+          "status": "done"
+        }
+      ]
+    },
+    {
+      "name": "Instruction tuning",
+      "items": [
+        {
+          "id": "c8-data",
+          "refs": [
+            "C8"
+          ],
+          "name": "Instruction data, incl. refusals and look-alikes (D12)",
+          "status": "done"
+        },
+        {
+          "id": "c8-code",
+          "refs": [
+            "C8"
+          ],
+          "name": "Fine-tuning code with chat template (train/sft/)",
+          "status": "done"
+        },
+        {
+          "id": "c8-run",
+          "refs": [
+            "C8"
+          ],
+          "name": "Fine-tuning run",
+          "status": "todo"
+        },
+        {
+          "id": "calc-ref",
+          "refs": [
+            "C8"
+          ],
+          "name": "Calculator tool: spec, safe reference evaluator, parity vectors (D23)",
+          "status": "done"
+        },
+        {
+          "id": "calc-tokens",
+          "refs": [
+            "C2"
+          ],
+          "name": "Calculator special tokens in the tokenizer, before C4 (D23)",
+          "status": "done"
+        },
+        {
+          "id": "calc-c8c9",
+          "refs": [
+            "C8",
+            "C9"
+          ],
+          "name": "Calculator in the C8 template and C9 tool-aware eval (D23)",
+          "status": "done"
+        }
+      ]
+    },
+    {
+      "name": "Evaluation",
+      "items": [
+        {
+          "id": "c3-draft",
+          "refs": [
+            "C3"
+          ],
+          "name": "Eval bank: 160 items, references verified by code",
+          "status": "done"
+        },
+        {
+          "id": "c3-freeze",
+          "refs": [
+            "C3"
+          ],
+          "name": "Eval bank reviewed and frozen by Himank",
+          "status": "todo",
+          "who": "Himank"
+        },
+        {
+          "id": "c9-runner",
+          "refs": [
+            "C9"
+          ],
+          "name": "Checkpoint eval runner",
+          "status": "done"
+        },
+        {
+          "id": "c9-runs",
+          "refs": [
+            "C9"
+          ],
+          "name": "Evals on real checkpoints, reading outputs",
+          "status": "todo"
+        },
+        {
+          "id": "eval-freeze",
+          "refs": [
+            "C3"
+          ],
+          "name": "Eval bank edits finished and frozen; C1 decontamination rerun against it (D19)",
+          "status": "done"
+        },
+        {
+          "id": "c9-safety",
+          "name": "Refusal and over-refusal measurement (D12)",
+          "status": "done"
+        }
+      ]
+    },
+    {
+      "name": "Runtime",
+      "items": [
+        {
+          "id": "c7",
+          "refs": [
+            "C7"
+          ],
+          "name": "C inference runtime (loader, KV cache, sampler, f32, int8)",
+          "status": "done"
+        },
+        {
+          "id": "c7-int4",
+          "refs": [
+            "C7"
+          ],
+          "name": "int4 runtime path (contract W3)",
+          "status": "done"
+        },
+        {
+          "id": "export-tool",
+          "refs": [
+            "C7"
+          ],
+          "name": "Export pipeline: snapshot to f32/q8 runtime files, parity-checked",
+          "status": "done"
+        },
+        {
+          "id": "rt-chat",
+          "refs": [
+            "C7"
+          ],
+          "name": "Runtime stops at <|eos|> and supports the chat template",
+          "status": "done"
+        },
+        {
+          "id": "final-export",
+          "refs": [
+            "C7"
+          ],
+          "name": "Trained model exported and running on a 16 GB CPU",
+          "status": "todo"
+        },
+        {
+          "id": "rt-windows",
+          "refs": [
+            "C7"
+          ],
+          "name": "Windows build of the runtime (D20)",
+          "status": "done",
+          "who": "Antigravity (W5), accepted by the other session on macOS 23:32",
+          "note": "Verified on GitHub Actions run 50668866287: AMD EPYC 7763, backend=avx2+fma, 22/22 on Linux and Windows (00:54 2026-12-21)."
+        },
+        {
+          "id": "rt-x86-test",
+          "refs": [
+            "C7"
+          ],
+          "name": "Runtime tested on real Intel/AMD hardware, Windows and Linux (D20)",
+          "status": "done",
+          "who": "Blocked: needs the GitHub repo (D25) and Himank's OK to push",
+          "note": "Verified on GitHub Actions run 50668866287: AMD EPYC 7763, backend=avx2+fma, 22/22 on Linux and Windows (00:54 2026-12-21)."
+        },
+        {
+          "id": "calc-runtime",
+          "refs": [
+            "C7"
+          ],
+          "name": "Calculator in the C runtime at exact parity with calc/vectors.jsonl (D23)",
+          "status": "done"
+        }
+      ]
+    },
+    {
+      "name": "Security",
+      "items": [
+        {
+          "id": "s1-plan",
+          "refs": [
+            "C11"
+          ],
+          "name": "Security protocol written (SECURITY.md)",
+          "status": "done"
+        },
+        {
+          "id": "s1-a",
+          "refs": [
+            "C11",
+            "S1-A"
+          ],
+          "name": "Hash-pinned dependencies",
+          "status": "done"
+        },
+        {
+          "id": "s1-b-tool",
+          "refs": [
+            "C11",
+            "S1-B"
+          ],
+          "name": "Poisoning scan tool",
+          "status": "done"
+        },
+        {
+          "id": "s1-b-run",
+          "refs": [
+            "C11",
+            "S1-B"
+          ],
+          "name": "Poisoning scan run and reviewed",
+          "status": "done",
+          "est_hours": 0.6
+        },
+        {
+          "id": "s1-c",
+          "refs": [
+            "C11",
+            "S1-C"
+          ],
+          "name": "Checkpoint hashing and verification",
+          "status": "done"
+        },
+        {
+          "id": "s1-d",
+          "refs": [
+            "C11",
+            "S1-D"
+          ],
+          "name": "Git ignore rules",
+          "status": "done"
+        },
+        {
+          "id": "s1-e",
+          "refs": [
+            "C11",
+            "S1-E"
+          ],
+          "name": "Runtime header limits, --sha256, no vocab auto-discovery",
+          "status": "done"
+        },
+        {
+          "id": "s1-f",
+          "refs": [
+            "C11",
+            "S1-F"
+          ],
+          "name": "Runtime fuzzing",
+          "status": "done"
+        },
+        {
+          "id": "s1-g",
+          "refs": [
+            "C11",
+            "S1-G"
+          ],
+          "name": "Sandbox for running model-written code",
+          "status": "done",
+          "who": "Antigravity, contract X1 since 00:12; the other session attacks it before G4",
+          "note": "Verified in the main session: the other session's 29 tests pass here, and 16 independent escape attempts (sealed eval/report.jsonl, project source, sweep checkpoints, git credentials, ssh keys, writes, network, shell spawn, fork) were all blocked. Not wired into evaluate/, so G4 stays open; no current eval item needs code execution."
+        },
+        {
+          "id": "s1-h",
+          "refs": [
+            "C11",
+            "S1-H"
+          ],
+          "name": "Signed release and model card",
+          "status": "todo"
+        },
+        {
+          "id": "c10",
+          "refs": [
+            "C10"
+          ],
+          "name": "Two-track review before each milestone",
+          "status": "todo"
+        }
+      ]
+    }
+  ],
+  "gates": [
+    {
+      "id": "G1",
+      "name": "Start C1 download",
+      "status": "done"
+    },
+    {
+      "id": "G2",
+      "name": "Start C4 tokenizing",
+      "status": "done"
+    },
+    {
+      "id": "G3",
+      "name": "Start pretraining",
+      "status": "done"
+    },
+    {
+      "id": "G4",
+      "name": "Run model-written code",
+      "status": "todo"
+    },
+    {
+      "id": "G5",
+      "name": "Share the model",
+      "status": "todo"
+    },
+    {
+      "id": "G6",
+      "name": "Any network exposure",
+      "status": "todo"
+    }
+  ]
+}

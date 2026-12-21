@@ -55,7 +55,9 @@ model size, not output quality), from `runtime/rss_check.py`:
 | Linux x86-64 (CI) | 115.44 MiB | 185.36 MiB | 63.00 MiB | 132.82 MiB |
 | Windows x86-64 (CI) | 116.93 MiB | 186.71 MiB | 64.43 MiB | 134.21 MiB |
 
-*Filled at release:* the same measurement on the trained weights, and decode speed.
+*Filled at release:* the same measurement on the trained weights, plus decode speed and q8/q4 accuracy against f32,
+each naming the hardware it was measured on. Accuracy is measured on the final weights only, because quantization
+error grows as training produces outlier weights. q4 ships only if it meets the acceptance bar set in D24.
 
 ## Evaluation
 

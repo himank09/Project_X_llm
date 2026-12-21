@@ -10,6 +10,13 @@ What each file does. Update it in the same edit that adds, moves, or removes a f
 | `.gitignore` | Keeps environment, data, weights, logs, runtime binaries, and secrets out of git (S1-D). | Claude Code |
 | `CHANGELOG.md` | What changed and when, newest first. | Claude Code |
 | `FILE_INDEX.md` | This map. | Claude Code |
+| `README.md` | Public front door: what Vyom is, how to build the runtime and run it, and what MIT does not cover. | Antigravity session |
+| `LICENSE` | MIT, for the code only. The weights and `sft_data/authored/` stay under the model card's NC-SA terms. | Antigravity session |
+| `evaluate/rubric_judge.py` | Mechanical rubric judge (D39): met / unmet / not-checkable per criterion, scores an item only when every criterion is decided, and reports its own coverage. | Claude Code |
+| `evaluate/test_rubric_judge.py` | 6 compound tests for the judge, including the measured 10-of-54 coverage and that a guessing judge fails. | Claude Code |
+| `release/post_train_report.py` | P1: one command from a checkpoint to every release number (export, peak RSS, decode speed, q8/q4 parity), naming the hardware. | Antigravity session |
+| `release/test_post_train_report.py` | Tests for P1. | Antigravity session |
+| `release/REPORT_P1.md` | P1's findings, including q4's chat-greedy divergence from MLX at step 100. | Antigravity session |
 | `requirements.txt` | Exact pinned versions for `.venv` (Python 3.14.11), including `pyarrow==26.0.1` for C1. | Claude Code |
 | `.venv/` | Project virtual environment (910 MB). Not source. | Claude Code |
 | `bench/common.py` | Shared Stage 0 settings: model sizes, vocabulary, sequence length, batch size, parameter and FLOP formulas, result output. | Claude Code |

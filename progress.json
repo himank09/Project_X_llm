@@ -87,7 +87,8 @@
             "C6"
           ],
           "name": "Learning-rate sweep tooling",
-          "status": "done"
+          "status": "done",
+          "note": "9 runs, no divergence; lr 4.0e-04 recommended (mean val 6.2261, 3 seeds, 5.4x sd margin). Not applied: the main run awaits Himank (D33)."
         },
         {
           "id": "c6-sweep-run",
@@ -95,9 +96,10 @@
             "C6"
           ],
           "name": "Learning-rate sweep run (D15)",
-          "status": "running",
+          "status": "done",
           "est_hours": 6.3,
-          "who": "Rook: started 23:35, 9 runs, ~6.4 h (ETA about 06:00 IST)"
+          "who": "Rook: started 23:35, 9 runs, ~6.4 h (ETA about 06:00 IST)",
+          "note": "9 runs, no divergence; lr 4.0e-04 recommended (mean val 6.2261, 3 seeds, 5.4x sd margin). Not applied: the main run awaits Himank (D33)."
         },
         {
           "id": "c6-main",
@@ -105,8 +107,9 @@
             "C6"
           ],
           "name": "Main pretraining run (110M, 2.2B tokens)",
-          "status": "todo",
-          "est_hours": 58.8
+          "status": "running",
+          "est_hours": 58.8,
+          "note": "launched 2026-12-21 08:52 at lr 4.0e-04; 8,392 steps, 10,706 tok/s, ETA 2d09h (log: logs/m110.log)"
         },
         {
           "id": "sweep-edge",
@@ -114,7 +117,8 @@
             "C6"
           ],
           "name": "LR sweep extends once past an edge result, then asks (D22)",
-          "status": "done"
+          "status": "done",
+          "note": "9 runs, no divergence; lr 4.0e-04 recommended (mean val 6.2261, 3 seeds, 5.4x sd margin). Not applied: the main run awaits Himank (D33)."
         }
       ]
     },

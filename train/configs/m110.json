@@ -1,5 +1,5 @@
 {
-  "_note": "Main run, D6 (110M). lr is a placeholder until the C6 learning-rate sweep on real data sets it.",
+  "_note": "Main run, D6 (110M). lr = 4.0e-04 from the C6 sweep on real data (D33): mean val 6.2261 over 3 seeds, sd 0.0120, beating 8.0e-04 by 5.4x that sd, interior to the 2.0e-04..3.2e-03 range. The sweep used this same 262,144-token step, so the rate transfers directly.",
   "data_dir": "data/shards",
   "out_dir": "runs/m110",
   "model": "D6",
@@ -7,7 +7,7 @@
   "micro_batch": 8,
   "grad_accum": 32,
   "total_tokens": 2200000000,
-  "lr": 6e-4,
+  "lr": 0.0004,
   "min_lr_ratio": 0.1,
   "warmup_steps": 200,
   "weight_decay": 0.1,

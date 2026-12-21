@@ -181,9 +181,12 @@ def export(run, snapshot, tokenizer, out_dir, quants=("f32", "q8"), group_size=6
         try:
             xlm = export_xlm(weights, out / f"model_{q}.xlm", quant=q, group_size=group_size, vocab_sha256=vocab_sha)
         except ValueError as e:
-            if q == "q4":
-                raise ExportError(f"q4 isn't available in runtime/export.py yet (contract W3, in progress): {e}") from e
-            raise
+            # Every quant reports its real cause. This used to special-case q4 as
+            # "not implemented yet", which stopped being true once W3 landed and
+            # then mislabelled NaN weights, a shape/config mismatch and a bad
+            # group size as a missing feature -- on the one path where the q4
+            # acceptance bar is measured.
+            raise ExportError(f"{q} export failed: {e}") from e
         got = [runtime_logits(xlm, ids, mcfg.vocab_size) for ids in probes]
         diff = max(float(np.max(np.abs(g - r))) for g, r in zip(got, ref))
         top1 = float(np.mean(np.concatenate([g.argmax(-1) == r.argmax(-1) for g, r in zip(got, ref)])))

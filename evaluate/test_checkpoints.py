@@ -52,8 +52,8 @@ class TestC9(unittest.TestCase):
         # main() reads the module-level REPORT_ITEMS and BANK; in a bankless tree it would
         # raise "report.jsonl not found" first. Point both at the stand-in.
         cls._patches = []
+        from evaluate import checkpoints as ck  # also used below to pin the bank hash
         if not EVAL_REAL:
-            from evaluate import checkpoints as ck
             for name, key in (("REPORT_ITEMS", "report"), ("BANK", "bank")):
                 pt = mock.patch.object(ck, name, EVAL_PATHS[key])
                 pt.start()
@@ -67,6 +67,13 @@ class TestC9(unittest.TestCase):
         docs = [tok.encode(t) for t in (qa + filler) * 600]
         write_shards(cls.tmp / "d", {"train": docs, "val": [tok.encode(t) for t in qa * 40]},
                      vocab_size=tok.vocab_size, eos_id=tok.special_id("<|eos|>"), shard_tokens=50_000)
+        # Pin the bank hash the way a real run's data manifest does. bank_check now
+        # refuses a run that records none, so a fixture without it would only ever
+        # exercise the refusal path.
+        _man_p = cls.tmp / "d" / "manifest.json"
+        _man = json.loads(_man_p.read_text())
+        _man["eval_bank_sha256"] = ck.sha256_file(ck.BANK)
+        _man_p.write_text(json.dumps(_man))
         cls.run_dir = cls.tmp / "run1"
         run(RunConfig(data_dir=str(cls.tmp / "d"), out_dir=str(cls.run_dir), model="TINY", seq=64, micro_batch=8,
                       grad_accum=1, max_steps=300, lr=3e-3, warmup_steps=10, device="cpu", compute="fp32",
@@ -185,6 +192,23 @@ class TestC9(unittest.TestCase):
         with self.assertRaises(EvalError) as ctx:
             main(a)
         self.assertIn("eval bank changed", str(ctx.exception))
+
+        # A *missing* hash must refuse too, not warn: the warning scrolled past in a
+        # long run and the scores still landed in summary.md unverified.
+        man.pop("eval_bank_sha256")
+        (data2 / "manifest.json").write_text(json.dumps(man))
+        a2 = self.args(out=self.tmp / "evals_unpinned", steps=300)
+        a2[1] = str(run2)
+        with self.assertRaises(EvalError) as ctx:
+            main(a2)
+        self.assertIn("no eval_bank_sha256", str(ctx.exception))
+        # ...and the escape hatch works and is recorded.
+        main(a2 + ["--allow-unpinned-bank"])
+        found = list((self.tmp / "evals_unpinned").rglob("summary.json"))
+        self.assertEqual(len(found), 1, f"expected one summary.json, got {found}")
+        rec = json.loads(found[0].read_text())
+        self.assertIs(rec["allow_unpinned_bank"], True)
+        self.assertIs(rec["calculator"], True)
 
         long_ref = dict(ITEMS[0], id="t-longref", reference="four " * 80)
         (self.tmp / "longref.jsonl").write_text(json.dumps(long_ref) + "\n")

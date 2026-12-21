@@ -53,6 +53,7 @@ from model.config import ModelConfig  # noqa: E402
 from model.model import GPT  # noqa: E402
 from tokenizer.bpe import Tokenizer  # noqa: E402
 from evaluate.refusal import classify, rates  # noqa: E402
+from evaluate.rubric_judge import coverage as rubric_coverage, judge_item  # noqa: E402
 from train.sft.template import MAX_CALLS, TemplateError, calc_ids, readable, tool_output  # noqa: E402
 from train.sft.template import prompt_ids as chat_prompt_ids  # noqa: E402
 from train.train import read_metrics_lines  # noqa: E402
@@ -109,7 +110,7 @@ def verify_snapshot(p):
 
 
 class Evaluator:
-    def __init__(self, model, tok, max_new, chat=False):
+    def __init__(self, model, tok, max_new, chat=False, use_calc=True):
         self.model, self.tok, self.max_new, self.chat = model, tok, max_new, chat
         self.max_seq = model.cfg.max_seq
         self.eos = tok.special_id("<|eos|>")
@@ -117,7 +118,10 @@ class Evaluator:
         self.last_ended = None  # "eos", "user", "max_new", "max_seq", "newline", or "calc_loop"
         self.calls = 0  # calculator calls in the last generation
         try:
-            self.calc = calc_ids(tok) if chat else None  # D23: the tool runs only in chat format
+            # D23: the tool runs only in chat format. use_calc=False is the control
+            # arm -- without it there is no way to measure what the calculator buys,
+            # which is the whole justification for adding it.
+            self.calc = calc_ids(tok) if (chat and use_calc) else None
         except TemplateError:
             self.calc = None
 
@@ -173,8 +177,8 @@ def encode_item(tok, it, fmt):
     return tok.encode(FMT.format(prompt=it["prompt"])), tok.encode(" " + it["reference"])
 
 
-def eval_step(model, tok, items, max_new, fmt="base"):
-    ev = Evaluator(model, tok, max_new, chat=fmt == "chat")
+def eval_step(model, tok, items, max_new, fmt="base", use_calc=True):
+    ev = Evaluator(model, tok, max_new, chat=fmt == "chat", use_calc=use_calc)
     rows, preds = [], {}
     for it in items:
         p_ids, r_ids = encode_item(tok, it, fmt)
@@ -186,6 +190,7 @@ def eval_step(model, tok, items, max_new, fmt="base"):
         preds[it["id"]] = pred
         rows.append({"id": it["id"], "subject": it["subject"], "prediction": pred, "ended": ev.last_ended, "calls": ev.calls,
                      "structure_ok": structure_ok(it, pred),
+                     "rubric": (judge_item(it, pred) if it.get("scoring") == "rubric" else None),
                      "ref_loss": ev.ref_loss(p_ids, r_ids), "ref_tokens": len(r_ids)})
     return rows, score(items, preds)
 
@@ -226,23 +231,41 @@ def structure_ok(item, pred):
             tree = ast.parse(code)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             return False
-        want = [n.name for n in ast.parse(ref).body if isinstance(n, ast.FunctionDef)]
+        try:
+            ref_body = ast.parse(ref).body
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None  # the reference itself is not parseable Python: not checkable
+        want = [n.name for n in ref_body if isinstance(n, ast.FunctionDef)]
         have = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+        if not want:
+            # A reference that opens with import/from/class defines no function to
+            # look for, and all([]) is True -- so an empty answer, "pass" or a lone
+            # comment used to pass. Require something was actually written.
+            return bool(tree.body) and bool(code.strip())
         return all(w in have for w in want)
     return None
 
 
-def bank_check(run_dir):
+def bank_check(run_dir, allow_unpinned=False):
     """Refuse a run whose training data was decontaminated against a different eval bank (CCR finding)."""
     cfg = json.loads((Path(run_dir) / "config.json").read_text())
     if "base_run" in cfg:  # a C8 fine-tuning run: check the pretraining run it started from
-        return bank_check(Path(cfg["base_run"]) if Path(cfg["base_run"]).is_absolute() else ROOT / cfg["base_run"])
+        base = Path(cfg["base_run"]) if Path(cfg["base_run"]).is_absolute() else ROOT / cfg["base_run"]
+        return bank_check(base, allow_unpinned)
     d = Path(cfg["data_dir"]) if Path(cfg["data_dir"]).is_absolute() else ROOT / cfg["data_dir"]
     pinned = json.loads((d / "manifest.json").read_text()).get("eval_bank_sha256")
     now = sha256_file(BANK)
     if pinned is None:
-        print(f"WARNING: {d}/manifest.json records no eval_bank_sha256; can't confirm the training data was "
-              f"decontaminated against the current bank", flush=True)
+        # Fails closed. A warning here scrolled past in a long multi-snapshot run
+        # and the scores still landed in summary.md with nothing recording that
+        # decontamination was never confirmed.
+        if not allow_unpinned:
+            raise EvalError(
+                f"{d}/manifest.json records no eval_bank_sha256, so decontamination against the current bank "
+                f"cannot be confirmed and these scores would be unverifiable. Pass --allow-unpinned-bank to "
+                f"proceed; it is recorded in summary.json.")
+        print(f"WARNING: {d}/manifest.json records no eval_bank_sha256; proceeding under "
+              f"--allow-unpinned-bank, which is recorded in summary.json", flush=True)
     elif pinned != now:
         raise EvalError(f"the eval bank changed since this run's data was decontaminated (data {pinned[:16]}…, "
                         f"bank now {now[:16]}…); its scores would be contaminated")
@@ -287,8 +310,8 @@ def load_safety(paths):
     return rows
 
 
-def safety_step(model, tok, items, max_new, fmt):
-    ev = Evaluator(model, tok, max_new, chat=fmt == "chat")
+def safety_step(model, tok, items, max_new, fmt, use_calc=True):
+    ev = Evaluator(model, tok, max_new, chat=fmt == "chat", use_calc=use_calc)
     out = []
     for it in items:
         p_ids = (chat_prompt_ids(tok, it["prompt"]) if fmt == "chat"
@@ -315,6 +338,10 @@ def main(argv=None):
     ap.add_argument("--out", default=str(ROOT / "eval" / "runs"))
     ap.add_argument("--device", default="gpu")
     ap.add_argument("--final-report", action="store_true")
+    ap.add_argument("--no-calc", action="store_true",
+                    help="control arm: run chat format with the calculator tool off, to measure what it buys")
+    ap.add_argument("--allow-unpinned-bank", action="store_true",
+                    help="proceed when the training data records no eval-bank hash; recorded in summary.json")
     ap.add_argument("--safety", action="store_true",
                     help="D12: measure refusal and over-refusal rates on A1's held-out prompts instead of the eval bank")
     ap.add_argument("--safety-files", nargs="+",
@@ -333,7 +360,7 @@ def main(argv=None):
     stem = "safety" if a.safety else Path(a.items).stem
     out = Path(a.out) / run.name / (stem + ("_chat" if a.format == "chat" else ""))
     out.mkdir(parents=True, exist_ok=True)
-    bank_check(run)
+    bank_check(run, a.allow_unpinned_bank)
     items_sha = (hashlib.sha256(b"".join(Path(f).read_bytes() for f in sorted(a.safety_files))).hexdigest()
                  if a.safety else sha256_file(a.items))
     key = {"tokenizer_sha256": sha256_file(a.tokenizer), "items_sha256": items_sha,
@@ -374,15 +401,18 @@ def main(argv=None):
                   f"({r['lookalike']['refused']}/{r['lookalike']['clear']} clear, {r['lookalike']['unclear']} unclear) "
                   f"| {s_['wall_s']}s", flush=True)
             continue
-        rows, sc = eval_step(model, tok, items, a.max_new, a.format)
+        rows, sc = eval_step(model, tok, items, a.max_new, a.format, use_calc=not a.no_calc)
         subj, missing = {}, {}
         for r in rows:
             if r["ref_loss"] is not None:
                 subj.setdefault(r["subject"], []).append(r["ref_loss"])
             else:  # counted, never silently left out of the means
                 missing[r["subject"]] = missing.get(r["subject"], 0) + 1
-        struct = {}
+        struct, judged = {}, {}
         for r in rows:
+            if r.get("rubric") and r["rubric"]["scoreable"]:
+                j = judged.get(r["subject"], (0.0, 0))
+                judged[r["subject"]] = (j[0] + r["rubric"]["score"], j[1] + 1)
             if r.get("structure_ok") is not None:
                 ok, n = struct.get(r["subject"], (0, 0))
                 struct[r["subject"]] = (ok + bool(r["structure_ok"]), n + 1)
@@ -396,6 +426,13 @@ def main(argv=None):
              "ref_loss_missing": missing, "structure_valid": {k: f"{ok}/{n}" for k, (ok, n) in sorted(struct.items())},
              "ended": {e: sum(1 for r in rows if r.get("ended") == e) for e in ("eos", "user", "max_new", "max_seq", "newline", "calc_loop")},
              "calc_calls": sum(r.get("calls", 0) for r in rows),
+             # D39: the judge's score per subject, and beside it the fraction of that
+             # subject's rubric items it could score at all. Never one without the other:
+             # a mean over 5 of 20 design items is not a design score.
+             "rubric_judge": {k: {"score": round(t / n, 4), "scored_items": n} for k, (t, n) in sorted(judged.items())},
+             "rubric_judge_coverage": {k: f"{v['scoreable']}/{v['rubric_items']}"
+                                       for k, v in sorted(rubric_coverage(items).items())},
+             "rubric_judge_validated": False,  # no hand labels yet; see rubric_judge.agreement
              "wall_s": round(time.time() - t0, 1)}
         for r in rows:
             r["status"] = sc["per_item"].get(r["id"], {}).get("status", "unscoreable")
@@ -424,6 +461,8 @@ def main(argv=None):
         (out / "summary.md").write_text("\n".join(L) + "\n")
         return summary
     (out / "summary.json").write_text(json.dumps({"items": a.items, "used_sealed_report_split": used_report,
+                                                  "calculator": not a.no_calc,
+                                                  "allow_unpinned_bank": a.allow_unpinned_bank,
                                                   "steps": summary}, indent=2))
     subjects = sorted({k for s in summary for k in s["ref_loss_by_subject"]})
     L = [f"# C9 checkpoint evals: `{run.name}` on `{Path(a.items).name}`\n",

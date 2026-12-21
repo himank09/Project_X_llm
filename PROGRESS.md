@@ -1,13 +1,13 @@
 # Project X progress
 
-Generated 2026-12-21 01:20 IST by `tools/progress.py` from `progress.json`.
+Generated 2026-12-21 14:24 IST by `tools/progress.py` from `progress.json`.
 
-**Overall: 81% done (36 of 44 deliverables), 19% left.**
+**Overall: 84% done (37 of 44 deliverables), 16% left.**
 
 | Area | Done | Left | Count |
 |---|---|---|---|
 | Data | 100% | 0% | 6 of 6 |
-| Model and training | 71% | 29% | 5 of 7 |
+| Model and training | 85% | 15% | 6 of 7 |
 | Instruction tuning | 83% | 17% | 5 of 6 |
 | Evaluation | 66% | 34% | 4 of 6 |
 | Runtime | 87% | 13% | 7 of 8 |
@@ -17,9 +17,8 @@ Generated 2026-12-21 01:20 IST by `tools/progress.py` from `progress.json`.
 
 **Known time ahead** (measured estimates, lower bounds):
 
-- Learning-rate sweep run (D15): 6.3 h
 - Main pretraining run (110M, 2.2B tokens): 2.45 days (59 h)
-- Total: 2.71 days (65 h), plus jobs not yet measured (C4 run, fine-tuning, evals).
+- Total: 2.45 days (59 h), plus jobs not yet measured (C4 run, fine-tuning, evals).
 
 _Method: Each tile counts concrete deliverables: done means finished and verified; in progress counts as not done. Percentages are rounded down and count deliverables, not effort or time. Gates aren't counted._
 
@@ -32,14 +31,14 @@ _Method: Each tile counts concrete deliverables: done means finished and verifie
 - [x] Tokenizing script, mix and passes (D7, D17)
 - [x] Tokenize the real corpus into training shards
 
-## Model and training (71%)
+## Model and training (85%)
 
 - [x] Stage 0 benchmark: framework and size
 - [x] Model plus memorization check
 - [x] Training loop: resume, checkpoints, logging
 - [x] Learning-rate sweep tooling
-- [~] Learning-rate sweep run (D15) (Rook: started 23:35, 9 runs, ~6.4 h (ETA about 06:00 IST))
-- [ ] Main pretraining run (110M, 2.2B tokens)
+- [x] Learning-rate sweep run (D15) (Rook: started 23:35, 9 runs, ~6.4 h (ETA about 06:00 IST))
+- [~] Main pretraining run (110M, 2.2B tokens)
 - [x] LR sweep extends once past an edge result, then asks (D22)
 
 ## Instruction tuning (83%)

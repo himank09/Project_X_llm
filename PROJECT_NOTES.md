@@ -50,6 +50,7 @@ A small language model built fully from scratch (tokenizer, model, training, and
 | D30 | 2026-12-21 | The S1-G sandbox stays **built but unwired**: no current eval item runs model-written code (all 160 bank items score `numeric_tol`, `rubric` or `exact`, and `eval/score.py` executes nothing), so wiring it in would add a dependency for no gain. Gate **G4 therefore does not apply** while that holds; it reopens the moment any eval item requires execution, and the sandbox is ready for that day. | Himank |
 | D31 | 2026-12-21 | C8 rebuilt with a larger draw so the approved volume survives the context limit: 202,000 smol-smoltalk conversations sampled, **100,597 surviving** the 1,024-token cut (D21 approved 100k). Final set **113609 train / 705 val**, 58,236,685 tokens, 107 min per epoch at the measured 9,032 tok/s. | Himank |
 | D32 | 2026-12-21 | The leaking eval notes are **removed from the repo but left in its git history**. Himank's call, on the basis that only 3 of 80 sealed items are described, our own measurement is unaffected (the corpus predates the repo), and a history rewrite across the other session's commits buys little once the objects exist. | Himank |
+| D33 | 2026-12-21 | **LR sweep finished 05:43; recommended lr = 4.0e-04.** Mean val 6.2261 over 3 seeds (sd 0.0120), beating 8.0e-04 (6.2901) by 0.0641 = 5.4x the winner's own sd. Interior to the 2.0e-04..3.2e-03 range, so D22's extend-once does not trigger. No run diverged. **Not applied: the main run waits for Himank.** | Himank (pending) |
 
 ### Concern recorded with D4 and accepted by Himank
 
@@ -499,3 +500,13 @@ release and model card (S1-H), and the pre-ship review (C10).
 
 - Full D6 model: Windows AMD64 q8 116.93 / 186.71 MiB and q4 64.43 / 134.21 MiB (short / 1000-token context). The portable build is within 0.6 MiB. Linux in the same run: 115.44 / 185.36 and 63.0 / 132.82. Mac: 118.17 / 185.67 and 65.69 / 133.2. **The 16 GB target is now measured on all three OSes; peak is under 190 MiB everywhere.**
 - Python CI (new): 9 of 10 suites passed on the first full run. The sandbox suite refused because CI had no project `.venv`, and the sandbox pins that interpreter by design. CI now builds `.venv` and runs every suite through it; a clean-clone check with a fresh venv passes (1 skip). The 4 NOT_RUN suites still need skips from the main session.
+
+### Overnight oversight summary (Rook, 2026-12-21, written 08:50 IST)
+
+- **CI:** run 50720164518 on `80e458a` passes all 14 Python suites (0 failed, none left out). The stand-in bank (`tools/eval_fixture.py`) and the tracked `data/pipeline/` let the last 4 suites run in a public clone. The runtime x86 workflow is green, with Windows peak memory measured.
+- **LR sweep checked independently:** the means and stds in `runs/lr_sweep/sweep.md` match the 9 run summaries. The sweep used its own 10-step warmup, so every run reached its target rate within its 100 steps. 4e-4 (6.226 ± 0.012, 3 seeds) beats 8e-4 (6.290 ± 0.038, 3 seeds) by more than either std.
+  - Caveat: every rate lands within 0.12 of each other at 26M tokens, and the single-seed curve isn't monotonic (3.2e-3 single seed 6.312 beats the 8e-4 mean). At 100 steps the signal is weak, so the ranking among the single-seed rates is close to noise. Applying an LR is Himank's decision (D15).
+- **Held for Himank:**
+  - approving the learning rate;
+  - bumping the three CI actions to their Node-24 major releases (checkout v7.0.1, setup-python v7.1.0, upload-artifact v7.0.2; dependency changes need his decision);
+  - whether to purge the sealed-item descriptions from git history.

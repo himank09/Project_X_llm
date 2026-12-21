@@ -101,12 +101,18 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="\n") as f:
         for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            line = json.dumps(r, ensure_ascii=False)
+            # U+2028/U+2029 are legal inside JSON strings, but str.splitlines() breaks on them, so a reader
+            # would see a record split in two. Escape them, and fail closed if any line-break character survives.
+            line = line.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+            if len(line.splitlines()) != 1:
+                raise ValueError(f"{path}: a record still contains a line-break character after escaping")
+            f.write(line + "\n")
 
 
 def load_jsonl(path: Path) -> list[dict]:
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
         if line.strip():
             rows.append(json.loads(line))
     return rows

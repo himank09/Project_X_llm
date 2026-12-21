@@ -1,0 +1,63 @@
+# Verifying an xlm release
+
+Each release is a folder `xlm-<version>/` containing the model files, a `release.json` that states the version, a
+`SHA256SUMS` list covering all of them (including `release.json`), and its signature `SHA256SUMS.sig`. Because
+`release.json` is listed in the signed `SHA256SUMS`, the signature covers the version: an old release can't be
+relabeled as a newer one. The signing public key is published separately from the release, as an `allowed_signers`
+line:
+
+```
+<signer identity> namespaces="xlm-release" ssh-ed25519 AAAA...
+```
+
+Get that line from the separately published location, not from the same place you downloaded the release. Save it as
+`allowed_signers`. You need `ssh-keygen`, which comes with macOS and most Linux systems.
+
+## With this repo (recommended, strictest)
+
+Pass the version you mean to install with `--expect-version`. This is the recommended way to verify:
+
+```sh
+python -m release.verify_release xlm-<version> --allowed-signers allowed_signers --identity "<signer identity>" \
+    --expect-version <version>
+```
+
+Exit code 0 and `PASSED` mean the signature is valid, every listed file (including `release.json`) matches its hash,
+nothing unlisted is in the folder, the signed version equals the folder name `xlm-<version>`, and it equals
+`--expect-version`. The verified version is printed as `version: <v>`. Anything else prints `FAIL` lines and exits 1:
+don't use the files. Without `--expect-version` the folder name is still checked against the signed version, but
+nothing checks that it's the version you wanted.
+
+## Without this repo
+
+```sh
+cd xlm-<version>
+ssh-keygen -Y verify -f ../allowed_signers -I "<signer identity>" -n xlm-release -s SHA256SUMS.sig < SHA256SUMS
+shasum -a 256 -c SHA256SUMS        # Linux: sha256sum -c SHA256SUMS
+```
+
+Both commands must succeed. Then open `release.json` and check that its `"version"` is the version you expect and
+matches the folder name; on this route, nothing checks that for you. This route also doesn't flag extra files that
+aren't listed in `SHA256SUMS`, so ignore any such files.
+
+## Running the model with a pinned hash
+
+`make_release` prints the `.xlm` SHA-256, and it's also the `.xlm` line in `SHA256SUMS`. Pass it to the runtime so the
+runtime refuses a file that changed after you verified it:
+
+```sh
+runtime/xlm xlm-<version>/<model>.xlm --sha256 <64-hex hash> --vocab xlm-<version>/<model>.vocab --text "..." --steps 64
+```
+
+## Building a release (maintainers)
+
+```sh
+python -m release.make_release --model m.xlm --vocab m.vocab --card MODEL_CARD.md --version 1.0.0 \
+    --out dist --key <private key path> [--extra LICENSE ...]
+```
+
+Tests (about 4 seconds, throwaway keys only, temp `HOME`): `.venv/bin/python -m unittest -v release/test_release.py`
+
+Note for macOS: `ssh-keygen -Y sign` may start an `ssh-agent` and create `~/.ssh/agent/` in the home directory of
+whoever runs it. Rook observed this in a run without an isolated `HOME`. The tests point `HOME` at a temp directory so
+this can't happen to your real home; a real `make_release` run uses your real `HOME`.

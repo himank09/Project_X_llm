@@ -91,7 +91,9 @@ class SFTError(RuntimeError):
 
 def load_jsonl(path):
     rows = []
-    for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+    # JSONL is newline-delimited: splitting with str.splitlines() would also break on
+    # U+2028/U+2029/U+0085 inside a string and report a bogus parse error.
+    for n, line in enumerate(Path(path).read_text().split("\n"), 1):
         if line.strip():
             try:
                 rows.append(json.loads(line))
@@ -119,7 +121,7 @@ def overlap_check(train_rows, val_rows, eval_files):
         raise SFTError(f"eval files missing, so SFT data can't be checked against them: {missing}")
     bank = set()
     for f in eval_files:
-        bank |= {_norm(json.loads(l)["prompt"]) for l in Path(f).read_text().splitlines() if l.strip()}
+        bank |= {_norm(json.loads(l)["prompt"]) for l in Path(f).read_text().split("\n") if l.strip()}
     sft = user_prompts(train_rows) | user_prompts(val_rows)
     hit = sft & bank
     # Also catch a bank prompt wrapped in extra text ("Q: <prompt>", "<prompt> Explain."). Short bank prompts

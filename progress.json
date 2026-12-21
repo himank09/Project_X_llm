@@ -127,7 +127,8 @@
             "C8"
           ],
           "name": "Instruction data, incl. refusals and look-alikes (D12)",
-          "status": "done"
+          "status": "done",
+          "note": "113609 train / 705 val conversations, 58,236,685 tokens; GSM8K annotations converted to 23,440 calculator calls; passes sft.py's own overlap gates (01:20)."
         },
         {
           "id": "c8-code",

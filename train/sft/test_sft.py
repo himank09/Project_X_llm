@@ -33,6 +33,7 @@ from train.shards import write_shards  # noqa: E402
 from train.sft.sft import SFTConfig, SFTError, early_stop, masked_loss, pad_batch, run  # noqa: E402
 from train.sft.template import TemplateError, prompt_ids, render  # noqa: E402
 from train.train import RunConfig, run as pretrain  # noqa: E402
+from tools import eval_fixture  # noqa: E402
 
 WORDS = ["red", "blue", "green", "cat", "dog", "sun", "moon", "tree", "rock", "fish", "bird", "star"]
 PAIRS = [(f"code for {a} {b}?", f"{b} {a} {a}") for a in WORDS[:6] for b in WORDS[6:10]]  # 24 pairs
@@ -44,9 +45,24 @@ def conv(q, a, i):
     return {"id": f"c{i}", "messages": [{"role": "user", "content": q}, {"role": "assistant", "content": a}], "kind": "normal"}
 
 
+# The eval questions are not published (D28). These gates compare a candidate prompt against
+# whatever bank they are pointed at, so a stand-in exercises them fully; a full checkout still
+# tests against the real files. EVAL_PATHS/EVAL_REAL say which is in use.
+_FIXDIR = Path(tempfile.mkdtemp(prefix="sft_evalfix_"))
+EVAL_PATHS, EVAL_REAL = eval_fixture.bank_or_fixture(ROOT / "eval", _FIXDIR)
+
+
 class TestSFT(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # run() reads the module-level EVAL_FILES; in a bankless tree it would refuse before the
+        # assertions are reached, so point it at the stand-in for the suite's lifetime.
+        cls._eval_patch = None
+        if not EVAL_REAL:
+            from train.sft import sft as sft_mod
+            cls._eval_patch = mock.patch.object(
+                sft_mod, "EVAL_FILES", [EVAL_PATHS["bank"], EVAL_PATHS["dev"], EVAL_PATHS["report"]])
+            cls._eval_patch.start()
         mx.set_default_device(mx.cpu)
         cls.tmp = Path(tempfile.mkdtemp(prefix="sfttest_"))
         texts = [f"{q} {a}\n" for q, a in PAIRS] + [" ".join(WORDS) + "\n", "user assistant <|assistant|> code for\n"]
@@ -74,6 +90,8 @@ class TestSFT(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        if cls._eval_patch is not None:
+            cls._eval_patch.stop()
         shutil.rmtree(cls.tmp)
 
     def cfg(self, out, **kw):
@@ -204,14 +222,14 @@ class TestSFT(unittest.TestCase):
         with self.assertRaises(SFTError) as ctx:
             run(self.cfg("sft_overlap", val_file=str(self.train_f)), stop_after=1)
         self.assertIn("both train and val", str(ctx.exception))
-        bank_prompt = json.loads((ROOT / "eval" / "dev.jsonl").read_text().splitlines()[0])["prompt"]
+        bank_prompt = json.loads(EVAL_PATHS["dev"].read_text().split("\n")[0])["prompt"]
         leak = self.tmp / "leak.jsonl"
         leak.write_text(self.train_f.read_text() + json.dumps(conv("  " + bank_prompt.upper() + " ", "x", 777)) + "\n")
         with self.assertRaises(SFTError) as ctx:
             run(self.cfg("sft_leak", train_file=str(leak)), stop_after=1)
         self.assertIn("eval bank", str(ctx.exception))
-        long_prompt = next(json.loads(l)["prompt"] for l in (ROOT / "eval" / "dev.jsonl").read_text().splitlines()
-                           if len(json.loads(l)["prompt"]) >= 60)
+        long_prompt = next(json.loads(l)["prompt"] for l in EVAL_PATHS["dev"].read_text().split("\n")
+                           if l.strip() and len(json.loads(l)["prompt"]) >= 60)
         wrapped = self.tmp / "wrapped.jsonl"  # a bank prompt inside extra text is caught too
         wrapped.write_text(self.train_f.read_text() + json.dumps(conv("Q: " + long_prompt + " Explain briefly.", "x", 778)) + "\n")
         with self.assertRaises(SFTError) as ctx:

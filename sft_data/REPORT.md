@@ -1,8 +1,8 @@
 # C8 instruction-tuning data
 
-Built 2026-12-21 01:10 IST by `sft_data/prepare.py` in 80 s.
+Built 2026-12-21 01:17 IST by `sft_data/prepare.py` in 81 s.
 
-- `train.jsonl`: **113609** conversations, sha256 `63c0702714702f021650317839f0c3f0c0abb8fd149fbcb1401c475f77356a39`
+- `train.jsonl`: **113609** conversations, sha256 `e0a2c005b2a844cd076e3a0b5f7970112f34d7766b15b55aa5f244c295451bb8`
 - `val.jsonl`: **705** conversations, sha256 `1e2d4ac4ed57db623881e530bde9c077ff1d43f60b706c447f27e9254adb3795`
 - Tokenizer: `data/shards/tokenizer.json`; conversations over `seq=1024` tokens dropped.
 

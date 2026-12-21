@@ -130,11 +130,9 @@ class TestLineSeparatorHazard(unittest.TestCase):
             {"id": "b", "kind": "normal", "source": "t", "messages": [
                 {"role": "user", "content": "plain"}, {"role": "assistant", "content": "ok"}]},
         ]
-        text = "".join(
-            json.dumps(r, ensure_ascii=False).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-            + "\n" for r in rows)
         f = tmp / "train.jsonl"
-        f.write_text(text)
+        prepare.write_jsonl(f, rows)          # the builder's own writer, not a copy of its logic
+        text = f.read_text()
 
         self.assertEqual(text.count("\n"), len(text.splitlines()),
                          "a written line must not contain a character splitlines() breaks on")

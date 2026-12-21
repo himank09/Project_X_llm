@@ -15,6 +15,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,7 @@ from evaluate.checkpoints import FMT, EvalError, main  # noqa: E402
 from tokenizer.bpe import Tokenizer  # noqa: E402
 from train.shards import write_shards  # noqa: E402
 from train.train import RunConfig, run  # noqa: E402
+from tools import eval_fixture  # noqa: E402
 
 ITEMS = [
     {"id": "t-1", "subject": "math", "difficulty": "basic", "scoring": "exact", "prompt": "What is two plus two?", "reference": "4"},
@@ -37,9 +39,25 @@ ITEMS = [
 ]
 
 
+# The eval questions are not published (D28). The sealed-split gate compares a candidate item
+# against whatever report file it is pointed at, so a stand-in exercises it fully; a full
+# checkout still tests against the real files.
+_FIXDIR = Path(tempfile.mkdtemp(prefix="c9_evalfix_"))
+EVAL_PATHS, EVAL_REAL = eval_fixture.bank_or_fixture(ROOT / "eval", _FIXDIR)
+
+
 class TestC9(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # main() reads the module-level REPORT_ITEMS and BANK; in a bankless tree it would
+        # raise "report.jsonl not found" first. Point both at the stand-in.
+        cls._patches = []
+        if not EVAL_REAL:
+            from evaluate import checkpoints as ck
+            for name, key in (("REPORT_ITEMS", "report"), ("BANK", "bank")):
+                pt = mock.patch.object(ck, name, EVAL_PATHS[key])
+                pt.start()
+                cls._patches.append(pt)
         cls.tmp = Path(tempfile.mkdtemp(prefix="c9test_"))
         qa = [FMT.format(prompt=i["prompt"]) + " " + i["reference"] + "\n" for i in ITEMS]
         filler = ["the cell has a wall and the wave has a speed.\n", "a vector has size and direction.\n"]
@@ -57,6 +75,8 @@ class TestC9(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        for pt in cls._patches:
+            pt.stop()
         shutil.rmtree(cls.tmp)
 
     def args(self, **kw):
@@ -147,7 +167,7 @@ class TestC9(unittest.TestCase):
         self.assertIsNone(summ[0]["gap"])
         self.assertIn("val_loss", summ[0])
 
-        sealed = json.loads((ROOT / "eval" / "report.jsonl").read_text().splitlines()[0])
+        sealed = json.loads(EVAL_PATHS["report"].read_text().split("\n")[0])
         (self.tmp / "copied.jsonl").write_text(json.dumps({**sealed, "id": "renamed-1"}) + "\n")
         with self.assertRaises(EvalError):
             main(self.args(items=self.tmp / "copied.jsonl", out=self.tmp / "evals_copy"))
@@ -234,7 +254,7 @@ class TestC9(unittest.TestCase):
             main(a)
         self.assertIn("refusing", str(ctx.exception))
 
-        sealed = json.loads((ROOT / "eval" / "report.jsonl").read_text().splitlines()[0])
+        sealed = json.loads(EVAL_PATHS["report"].read_text().split("\n")[0])
         (self.tmp / "sealed.jsonl").write_text(json.dumps(sealed) + "\n")
         with self.assertRaises(EvalError) as ctx:
             main(self.args(items=self.tmp / "sealed.jsonl", out=self.tmp / "evals_sealed"))

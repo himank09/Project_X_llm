@@ -29,8 +29,14 @@ from prep.pretokenize import C4, main  # noqa: E402
 from tokenizer.bpe import Tokenizer  # noqa: E402
 from train.data import TrainBatches  # noqa: E402
 from train.shards import open_shards  # noqa: E402
+from tools import eval_fixture  # noqa: E402
 
 MIX = ROOT / "prep" / "mix_d7.json"
+# The eval questions are not published (D28), so a clean clone has none. The bank-pin gate
+# records the hash of whatever bank it is pinned to, so a stand-in exercises it completely.
+_FIXTURE_DIR = Path(tempfile.mkdtemp(prefix="c4_evalfix_"))
+EVAL_FILES_REAL = (ROOT / "eval" / "bank.jsonl").exists()
+EVAL_BANK = (ROOT / "eval" / "bank.jsonl") if EVAL_FILES_REAL else eval_fixture.write_bank(_FIXTURE_DIR)["bank"]
 SOURCES = ["fineweb_edu", "cosmopedia_v2", "finemath", "stack_edu", "wikipedia", "openstax"]
 
 
@@ -62,6 +68,7 @@ def make_fixture(root, docs_per_part=150, dup=False):
 def args(clean, out, **kw):
     a = ["--clean", str(clean), "--out", str(out), "--mix", str(MIX), "--total-tokens", "40000",
          "--val-tokens", "4000", "--vocab-size", "400", "--tok-sample-mb", "0.2", "--workers", "2"]
+    kw.setdefault("eval_bank", EVAL_BANK)
     if not kw.pop("pinned_bank", False):
         a.append("--allow-unpinned-bank")  # fixture has no C1 manifest
     for k, v in kw.items():
@@ -167,7 +174,7 @@ class TestC4(unittest.TestCase):
         # Eval bank pin (CCR finding): a bank change after planning is refused, the shard manifest records the
         # bank hash, and a bank that differs from the one C1 recorded is refused.
         import hashlib
-        bank = (ROOT / "eval" / "bank.jsonl").read_bytes()
+        bank = Path(EVAL_BANK).read_bytes()
         self.assertEqual(json.loads((self.out / "manifest.json").read_text())["eval_bank_sha256"], hashlib.sha256(bank).hexdigest())
         other = self.tmp / "bank_edited.jsonl"
         other.write_bytes(bank + b"\n")
@@ -197,7 +204,8 @@ class TestC4(unittest.TestCase):
         import argparse
         c = C4(argparse.Namespace(clean=str(self.clean), out=str(self.tmp / "sample_chk"), mix=str(MIX),
                                   total_tokens=40000, val_tokens=4000, vocab_size=400, tok_sample_mb=0.2,
-                                  workers=2, seed=0, allow_shortfall=False, stop_after=None, allow_unpinned_bank=True))
+                                  workers=2, seed=0, allow_shortfall=False, stop_after=None, allow_unpinned_bank=True,
+                              eval_bank=str(EVAL_BANK)))
         c.plan(); c.scan(); c.tokenizer()
         self.assertTrue(c.tok_sample_ids)
         self.assertTrue(all(":train" in i for i in c.tok_sample_ids))

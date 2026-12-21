@@ -33,6 +33,9 @@ What each file does. Update it in the same edit that adds, moves, or removes a f
 | `prep/mix_d7.json` | Approved training mix D7: shares and passes per source. | Claude Code |
 | `prep/test_pretokenize.py` | 3 compound C4 tests on a synthetic C1-shaped fixture. Run with `.venv/bin/python -m unittest prep.test_pretokenize`. | Claude Code |
 | `logs/c4_tokenizer_speed.log` | Tokenizer training and encoding speed measurements. | Claude Code |
+| `sft_data/fetch_c8.sh` | C8: fetches smol-smoltalk and GSM8K at pinned revisions, resumable, hash-recorded. | Claude Code |
+| `sft_data/prepare.py` | C8: builds `train.jsonl` / `val.jsonl` from both public sources plus the authored sets; GSM8K annotations become calculator pieces; PII scrub, decontamination, length limit, stratified split. | Claude Code |
+| `sft_data/test_prepare.py` | 4 compound tests for the builder; 3 planted bugs confirmed caught. | Claude Code |
 | `security/poison_scan.py` | S1-B poisoning scan over C4 shards: repeated passages across documents, plus repetition and rare-character outliers. Writes JSON and Markdown. | Claude Code |
 | `security/test_poison_scan.py` | 3 compound S1-B tests, with a brute-force exactness check. Run with `.venv/bin/python -m unittest security.test_poison_scan`. | Claude Code |
 | `logs/s1b_scale.log` | S1-B scale run: 200M tokens, time and peak memory. | Claude Code |

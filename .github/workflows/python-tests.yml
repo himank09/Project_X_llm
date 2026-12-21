@@ -4,10 +4,8 @@
 # uses macOS Seatbelt and refuses to run elsewhere by design.
 # Tests that need files kept out of the public repo skip with a stated reason instead of failing:
 #   - the sealed eval questions (D28): 2 scorer tests and 1 sandbox test.
-# Four suites can't run in a public clone yet. Their code under test correctly refuses to run without the
-# sealed eval files or the ignored data/ package, and the tests don't skip. CI names them on every run (NOT_RUN
-# below) until they get explicit skips: train/sft/test_sft.py, prep/test_pretokenize.py,
-# evaluate/test_checkpoints.py, sft_data/test_prepare.py. They pass locally with the sealed files present.
+# Suites whose gates read the eval bank use tools/eval_fixture.py, a stand-in bank, in a clean clone, so their
+# fail-closed paths still run. data/pipeline/ (our own code) is tracked; the corpus under data/ is not.
 # Each suite is its own step, so a failure names the suite. Every step gates on the real exit code.
 
 name: Python tests (macOS arm64)
@@ -67,16 +65,16 @@ jobs:
             model/test_model.py
             train/test_train.py
             train/test_sweep.py
+            train/sft/test_sft.py
+            prep/test_pretokenize.py
             export/test_export.py
+            evaluate/test_checkpoints.py
             evaluate/test_refusal.py
             eval/test_score.py
             security/test_poison_scan.py
+            sft_data/test_prepare.py
             sandbox/test_sandbox.py
           )
-          not_run=(train/sft/test_sft.py prep/test_pretokenize.py evaluate/test_checkpoints.py sft_data/test_prepare.py)
-          for t in "${not_run[@]}"; do
-            echo "::warning::NOT_RUN $t: needs the sealed eval files (D28) or the ignored data/ package; it passes locally only"
-          done
           failed=0
           for t in "${suites[@]}"; do
             echo "::group::$t"
@@ -90,5 +88,5 @@ jobs:
               failed=$((failed + 1))
             fi
           done
-          echo "suites failed: $failed of ${#suites[@]} run; ${#not_run[@]} not run in CI (listed above)"
+          echo "suites failed: $failed of ${#suites[@]}"
           [ "$failed" -eq 0 ]

@@ -6,7 +6,11 @@ __pycache__/
 *.pyc
 
 # Data: downloads, cleaned text, token shards, and tokenizer artifacts
-data/
+# The corpus itself stays out, but data/pipeline/ is 963 lines of our own C1 source that
+# sft_data/prepare.py imports. Git cannot re-include a path under an excluded directory,
+# so the corpus is excluded entry by entry and the pipeline package is named back in.
+data/*
+!data/pipeline/
 
 # Training outputs: checkpoints, snapshots, and weights in any format
 runs/

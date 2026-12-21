@@ -4,6 +4,17 @@ Newest first.
 
 ## 2026-12-20
 
+- **C8 data rebuilt clean and passing the trainer's gates (01:22).** `sft_data/train.jsonl` now has 113,609 newlines and `splitlines()` sees 113,609 — the hazard is gone. `train/sft/sft.py` loads **113,609 train / 705 val** in 1.9 s and `overlap_check` passes: no prompt in both splits, none matching an eval bank prompt. Val is stratified 400 normal / 155 look-alike / 150 refusal, so the per-kind validation loss D12 and C9 need is measurable. train sha256 `e0a2c005b2a844cd`, val `1e2d4ac4ed57db62`.
+- **Full suite after all of tonight's changes (01:22): 15 suites, 103 tests, exit 0.** calc 3, eval 4, evaluate.checkpoints 6, evaluate.refusal 2, export 2, model 3, prep 4, runtime 22, sandbox 29, security 5, sft_data.prepare 5, tokenizer 7, sft 4, sweep 3, train 4.
+- `train/sft/configs/m110_sft.json` now records that the data is built and verified; `base_snapshot` and `lr` remain the two placeholders, both waiting on pretraining and the sweep.
+
+- **Bug found by running the trainer's own gates on the real data (01:15): U+2028 cut 8 records in half.** `train/sft/sft.py` refused `sft_data/train.jsonl:27217` with "not valid JSON (Unterminated string)".
+  - **Cause:** `json.dumps(..., ensure_ascii=False)` leaves U+2028 LINE SEPARATOR raw — legal inside a JSON string — while Python's `str.splitlines()` treats it as a line break. The file held 113,609 newlines but `splitlines()` saw 113,617, so 8 records were read as fragments. The characters came in with smol-smoltalk web text.
+  - **Where it would have struck:** at the *start* of fine-tuning, i.e. after the 2.45-day pretraining run had already completed. Running sft.py's `load_jsonl` and `overlap_check` against the real files now, before pretraining, is what surfaced it.
+  - **Fixed at the root and swept as a class:** `write_jsonl` in `sft_data/prepare.py` (extracted from an inner closure so it is testable) escapes U+2028/U+2029 and then **fails closed** if any written line still holds a character `splitlines()` breaks on. The readers in `train/sft/sft.py` (both of them) and `sft_data/prepare.py` now split on `"\n"` only, since JSONL is newline-delimited by definition.
+  - **Blast radius measured, not assumed:** every `*.jsonl` in the project was scanned; only the newly built `train.jsonl` was affected. `eval/*.jsonl` and the authored sets are clean. About 40 other `splitlines()` call sites read files we generate ourselves (metrics, vectors) and are untouched; `sft_data/authored/tools/common.py` writes with `ensure_ascii=False` and carries the same latent hazard, flagged to its owner.
+  - Test 5 added, exercising `prepare.write_jsonl` itself rather than a copy of its logic. Both fixes were planted back as bugs and each was caught — the first attempt missed because the test duplicated the escaping and two later attempts failed because my planting script mis-escaped the Unicode literals; the anchor had to be a raw string.
+
 - **D32 (01:12): remove the eval notes, do not rewrite history.** `eval/DECISIONS.md` and `eval/REPORT.md` are gitignored and will leave `main` in the other session's next push; the blobs stay reachable in history. Accepted knowingly: 3 of 80 sealed items are described, no prompt text leaked, and nothing we measure has seen them.
 
 - **Sealed-split leak found in the public repo and fixed in this working tree (01:11).** I cloned `himank09/Project_X_llm` and audited all 155 published files rather than trusting the push report.

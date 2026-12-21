@@ -70,10 +70,9 @@ first newline can score a working model at zero. The reports will include:
 - **Per-subject scores on the sealed reporting split, for questions graded automatically** (exact answers, numbers
   with units, and multiple choice).
 - **Rubric-graded questions, scored only where a mechanical judge can decide every criterion.** Most rubric criteria
-  are prose judgments no mechanical check can settle, so across the whole question bank only 5 of 20 design questions,
-  4 of 14 coding rubric questions, and 1 of 20 text rubric questions can be scored. The rest are read, with examples
-  shown, but not scored. Every rubric score is printed next to its coverage, so a mean over a handful of questions is
-  never presented as a subject score. No judged score is published until the judge has been checked against
+  are prose judgments no mechanical check can settle. On the reporting split, the judge can score only 4 of its 27
+  rubric questions (design 1 of 10, coding 2 of 7, text 1 of 10), so **no design score is published**, and no rubric
+  score is presented as a subject score. The rest are read, with examples shown, but not scored. No judged score is published until the judge has been checked against
   hand-graded answers from the trained model.
 - Refusal and over-refusal rates on the held-out safety prompts, and examples of failures. The eval questions themselves are not published (D28).
 `eval/FROZEN.json` pins their SHA-256 hashes, so the bank can be shown unchanged.

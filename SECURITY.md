@@ -164,15 +164,15 @@ If I suspect tampering, poisoning, a leaked secret, or a runtime crash on untrus
 
 ## Status
 
-| Control | Status |
-|---|---|
-| Hash-pinned dependencies | Done |
-| Poisoning scan, reviewed and signed off | Done |
-| Checkpoint hashing, verified on resume | Done |
-| Generated files and secrets kept out of git | Done |
-| Runtime header limits and `--sha256` | Done |
-| Runtime fuzzing | Done |
-| Sandbox for model-written code | Done (not wired in; no evaluation runs model code) |
-| Refusal training | Built into the instruction data; measured after fine-tuning |
-| Signed release and model card | Tooling and card done; first release waits for the trained model |
-| Hosting controls | Not built; required before any network exposure |
+| ID | Control | Status |
+|---|---|---|
+| S1-A | Hash-pinned dependencies | Done |
+| S1-B | Poisoning scan, reviewed and signed off | Done |
+| S1-C | Checkpoint hashing, verified on resume | Done |
+| S1-D | Generated files and secrets kept out of git | Done |
+| S1-E | Runtime header limits and `--sha256` | Done |
+| S1-F | Runtime fuzzing | Done |
+| S1-G | Sandbox for model-written code | Done (not wired in; no evaluation runs model code) |
+| S1-H | Signed release and model card | Tooling and card done; first release waits for the trained model |
+| — | Refusal training | Built into the instruction data; measured after fine-tuning |
+| — | Hosting controls | Not built; required before any network exposure |

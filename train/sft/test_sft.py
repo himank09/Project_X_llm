@@ -157,6 +157,25 @@ class TestSFT(unittest.TestCase):
                 render(tok, [msgs[0], {"role": "assistant", "content": bad}])
         with self.assertRaises(TemplateError):
             render(tok, [{"role": "user", "content": ["hi"]}, {"role": "assistant", "content": "x"}])
+        # D40: a failed call marked "train": false stays in the ids as context but is never a target; the
+        # corrected call after it is trained. The flag is refused on a call that succeeds, and on any value but false.
+        rec = [msgs[0], {"role": "assistant", "content": [
+            "Try ", {"calc": "2*(3+4", "train": False}, " oops, missing bracket: ", {"calc": "2*(3+4)"}, "."]}]
+        ids3, mask3 = render(tok, rec)
+        self.assertEqual(ids3.count(C), 2)
+        k1, k2 = [i for i, t in enumerate(ids3) if t == C]
+        e1 = tok.encode("2*(3+4")
+        self.assertEqual(ids3[k1:k1 + len(e1) + 2], [C] + e1 + [R])
+        self.assertFalse(any(mask3[k1:k1 + len(e1) + 2]))  # the bad call: context only
+        self.assertEqual(ids3[k1 + len(e1) + 2:k1 + len(e1) + 3 + len(tok.encode("error"))],
+                         tok.encode("error") + [END])
+        e2 = tok.encode("2*(3+4)")
+        self.assertTrue(all(mask3[k2:k2 + len(e2) + 2]))  # the fix: trained
+        self.assertEqual(sum(mask3), sum(render(tok, [msgs[0], {"role": "assistant", "content": [
+            "Try ", " oops, missing bracket: ", {"calc": "2*(3+4)"}, "."]}])[1]))  # bad call adds no targets
+        for bad in ([{"calc": "6*7", "train": False}], [{"calc": "1/0", "train": True}], [{"calc": "1/0", "train": 0}]):
+            with self.assertRaises(TemplateError):
+                render(tok, [msgs[0], {"role": "assistant", "content": bad}])
 
     def test_2_end_to_end_and_resume(self):
         out = self.tmp / "sft_full"

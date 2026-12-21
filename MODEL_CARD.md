@@ -38,8 +38,10 @@ CPU through a small C runtime (`runtime/`), with no GPU and no Python needed at 
 - **English only.** Non-English OpenStax books were excluded from training.
 - **1,024-token context.** Long documents and long conversations don't fit. Fine-tuning dropped longer conversations,
   so the model has seen little long multi-turn dialogue.
-- **Arithmetic:** reliable results need the calculator tool (`--calc` in the runtime). The model's own arithmetic
-  isn't trustworthy.
+- **Arithmetic:** the calculator tool (`--calc` in the runtime) makes the arithmetic exact. It does not make the setup
+  correct. The model can write the wrong expression, such as `9.81*2.5/2` where `9.81*2.5**2/2` was needed, and get a
+  precisely computed, wrong answer that looks more convincing than a mental-math slip. Check the expression, not just
+  the number. Without `--calc`, the model's own arithmetic isn't trustworthy.
 - **Code and diagrams** are not executed or checked when generated. Review before running.
 - **Safety:** fine-tuning included 1,500 refusal examples and 1,550 harmless look-alikes. That reduces but does not
   prevent harmful output.
@@ -64,8 +66,16 @@ error grows as training produces outlier weights. q4 ships only if it meets the 
 *Filled at release* from the C9 reports. Empty answers are counted as misses and also reported separately as
 unscoreable, so a score of zero can't be mistaken for a measurement. Before any score is published, the evaluation
 prompt format and its newline stop rule are checked against the trained model, since a format that ends answers at a
-first newline can score a working model at zero. The reports will include scores per subject on the sealed reporting split, refusal and over-refusal
-rates on the held-out safety prompts, and examples of failures. The eval questions themselves are not published (D28).
+first newline can score a working model at zero. The reports will include:
+- **Per-subject scores on the sealed reporting split, for questions graded automatically** (exact answers, numbers
+  with units, and multiple choice).
+- **Rubric-graded questions, scored only where a mechanical judge can decide every criterion.** Most rubric criteria
+  are prose judgments no mechanical check can settle, so across the whole question bank only 5 of 20 design questions,
+  4 of 14 coding rubric questions, and 1 of 20 text rubric questions can be scored. The rest are read, with examples
+  shown, but not scored. Every rubric score is printed next to its coverage, so a mean over a handful of questions is
+  never presented as a subject score. No judged score is published until the judge has been checked against
+  hand-graded answers from the trained model.
+- Refusal and over-refusal rates on the held-out safety prompts, and examples of failures. The eval questions themselves are not published (D28).
 `eval/FROZEN.json` pins their SHA-256 hashes, so the bank can be shown unchanged.
 
 ## Training data

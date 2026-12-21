@@ -14,7 +14,7 @@ Inference prompt: prompt_ids(tok, user_text) ends with "<|assistant|>\n"; genera
 until <|eos|>.
 
 Calculator tool (D23). An assistant message's content may be a list of pieces: strings and
-{"calc": "<expression>"}. A calc piece renders as
+{"calc": "<expression>"}, optionally with "train": false on a failed call (D40). A calc piece renders as
     <|calc|> {expression} <|result|> {calc.calc(expression)} <|end_calc|>
 The result is always computed by calc/calc.py, never taken from the data, so training can't
 teach a result the tool wouldn't give. Loss mask: 1 on <|calc|>, the expression, and <|result|>
@@ -44,15 +44,25 @@ def _check(messages):
             raise TemplateError(f"message {k} has role {m.get('role')!r}; turns must alternate user, assistant, starting with user")
         c = m.get("content")
         if isinstance(c, list) and want == "assistant":
-            if not c or not all(isinstance(x, str) or (isinstance(x, dict) and set(x) == {"calc"} and isinstance(x["calc"], str)
-                                                         and x["calc"].strip()) for x in c):
-                raise TemplateError(f"message {k}: list content must be strings and {{'calc': expression}} items")
+            if not c or not all(isinstance(x, str) or _calc_piece_ok(x) for x in c):
+                raise TemplateError(f"message {k}: list content must be strings and {{'calc': expression}} items "
+                                    "(optionally with \"train\": false)")
+            for x in c:
+                if isinstance(x, dict) and x.get("train") is False and calc(x["calc"]) != "error":
+                    raise TemplateError(f"message {k}: a calc step with \"train\": false must be a failed call, but "
+                                        f"{x['calc']!r} evaluates to {calc(x['calc'])!r}; only failed calls are excluded")
             if not any(isinstance(x, dict) or x.strip() for x in c):
                 raise TemplateError(f"message {k} ({want}) has empty content")
         elif not isinstance(c, str) or not c.strip():
             raise TemplateError(f"message {k} ({want}) has empty content")
     if messages[-1]["role"] != "assistant":
         raise TemplateError("conversation must end with an assistant message")
+
+
+def _calc_piece_ok(x):
+    """{"calc": expr} or {"calc": expr, "train": false}; expr a non-empty string."""
+    return (isinstance(x, dict) and isinstance(x.get("calc"), str) and x["calc"].strip()
+            and (set(x) == {"calc"} or (set(x) == {"calc", "train"} and x["train"] is False)))
 
 
 def render(tok, messages):
@@ -80,7 +90,10 @@ def render(tok, messages):
                     call = [C] + tok.encode(piece["calc"]) + [R]
                     out = tok.encode(calc(piece["calc"])) + [END]
                     ids += call + out
-                    mask += [1] * len(call) + [0] * len(out)
+                    # A failed call marked "train": false stays in the sequence as context for the recovery that
+                    # follows, but is never a training target, so the model doesn't learn to write it (D40).
+                    learn = 0 if piece.get("train") is False else 1
+                    mask += [learn] * len(call) + [0] * len(out)
             ids.append(E)
             mask.append(1)
     return ids, mask

@@ -80,6 +80,8 @@ jobs:
             # where eval/bank.jsonl exists, which is never in CI: test_6 skips here. Run it locally after any change
             # to the bank or the judge.
             evaluate/test_rubric_judge.py
+            # Its test 8 also needs eval/bank.jsonl and skips here; the counters' logic is fully tested.
+            evaluate/test_quirk_counts.py
           )
           failed=0
           for t in "${suites[@]}"; do

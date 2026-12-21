@@ -98,6 +98,8 @@ questions, so they're disclosed rather than changed:
 - **Physics answers need their unit,** so a correct number written without its unit is marked wrong.
 
 The release reports count how many answers failed only because of each quirk, so readers can see what they cost.
+Both counts are upper bounds: an answer that passes a relaxed check may still be wrong in substance, so each
+count lists the affected questions for reading.
 
 The eval questions themselves are not published (D28). `eval/FROZEN.json` pins their SHA-256 hashes, so the bank can be shown unchanged.
 

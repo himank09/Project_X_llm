@@ -104,3 +104,7 @@ What each file does. Update it in the same edit that adds, moves, or removes a f
 | `contracts/K1_shards.md` | Superseded by D13 (C4 is `prep/`); kept for history |
 | `contracts/W2_runtime_hardening.md` | C7 follow-ups: S1-E, S1-F, C text encoder, opt-in AVX2 (Antigravity) |
 | `runtime/REPORT_W2.md`, `runtime/fuzz.py`, `runtime/verify_encoder.py`, `runtime/*.h` | W2: hardening, fuzzer, C BPE encoder, SIMD kernels (accepted) |
+| `evaluate/quirk_counts.py` | Counts answers that failed only on a scoring quirk (D44): punctuation-strict exact matches, and right-number/wrong-unit numerics. Recomputes tolerance, since the scorer returns before checking the value. Never changes a score. | Rook |
+| `evaluate/test_quirk_counts.py` | 8 compound tests for the counters, each checked both ways: counts the quirk, and does not count an answer wrong on its merits. A blind counter fails 2. | Rook |
+| `sft_data/authored/calc_recovery.jsonl` | 198 rows of recovery from a failed calculator call (D40). Every failed call carries `train:false`, so the broken expression is context and never a target. | Other session |
+| `sft_data/authored/REPORT_A2.md` | Build report and sha256 for calc_recovery.jsonl. | Other session |

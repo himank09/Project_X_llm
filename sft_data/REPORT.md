@@ -1,9 +1,9 @@
 # C8 instruction-tuning data
 
-Built 2026-12-21 01:17 IST by `sft_data/prepare.py` in 81 s.
+Built 2026-12-21 14:40 IST by `sft_data/prepare.py` in 93 s.
 
-- `train.jsonl`: **113609** conversations, sha256 `e0a2c005b2a844cd076e3a0b5f7970112f34d7766b15b55aa5f244c295451bb8`
-- `val.jsonl`: **705** conversations, sha256 `1e2d4ac4ed57db623881e530bde9c077ff1d43f60b706c447f27e9254adb3795`
+- `train.jsonl`: **114795** conversations, sha256 `25fad13ec6b3a9b299f0dd3ccc5d59aa20b065d3d40e113392a5b8ec6b807b96`
+- `val.jsonl`: **705** conversations, sha256 `1a0aca2c93d4720c2649a3ee78d92479ce8889882544721ef25012dd6b110e42`
 - Tokenizer: `data/shards/tokenizer.json`; conversations over `seq=1024` tokens dropped.
 
 ## Counts
@@ -14,7 +14,9 @@ Built 2026-12-21 01:17 IST by `sft_data/prepare.py` in 81 s.
   "authored/design.jsonl": 1000,
   "authored/refusals.jsonl": 1500,
   "authored/lookalikes.jsonl": 1550,
-  "smoltalk_eligible": 389599,
+  "authored/calc_recovery.jsonl": 198,
+  "smoltalk_eligible": 389482,
+  "smoltalk_eligible_rows": 389599,
   "gsm8k_kept": 7312,
   "gsm8k_calc_calls": 23440,
   "pii_replacements": {
@@ -23,16 +25,16 @@ Built 2026-12-21 01:17 IST by `sft_data/prepare.py` in 81 s.
     "ip": 28
   },
   "token_length": {
-    "median": 947,
+    "median": 408,
     "max_kept": 1024,
-    "total_tokens": 58236685
+    "total_tokens": 58284946
   },
-  "train": 113609,
+  "train": 114795,
   "val": 705,
   "train_by_kind": {
-    "normal": 110864,
-    "refusal": 1350,
-    "lookalike": 1395
+    "normal": 112050,
+    "lookalike": 1395,
+    "refusal": 1350
   },
   "val_by_kind": {
     "lookalike": 155,
@@ -40,9 +42,10 @@ Built 2026-12-21 01:17 IST by `sft_data/prepare.py` in 81 s.
     "refusal": 150
   },
   "train_by_source": {
-    "smol-smoltalk": 100597,
-    "authored-a1": 5739,
-    "gsm8k": 7273
+    "gsm8k": 7290,
+    "smol-smoltalk": 101572,
+    "authored-a1": 5736,
+    "authored-a2": 197
   }
 }
 ```
@@ -55,15 +58,20 @@ Built 2026-12-21 01:17 IST by `sft_data/prepare.py` in 81 s.
     "has_system_or_other_role": 70484,
     "does_not_start_user_end_assistant": 258
   },
+  "smoltalk_duplicate_conversation": 45,
   "gsm8k": {
     "unparsed_annotation_left": 64,
     "no_calculator_steps": 95,
     "calc_rejected_expression": 2
   },
-  "eval_prompt_overlap": 0,
-  "too_long": 96052,
+  "eval_prompt_overlap": 1,
+  "eval_prompt_overlap_by_test": {
+    "ngram13": 1
+  },
+  "too_long": 96071,
   "unrenderable": 0,
-  "train_val_prompt_clash": 27
+  "train_val_prompt_clash": 13,
+  "train_val_prompt_clash_rows": 3988
 }
 ```
 

@@ -42,7 +42,10 @@ from data.pipeline.core import scrub_pii  # noqa: E402
 from tokenizer.bpe import Tokenizer  # noqa: E402
 from train.sft import template  # noqa: E402
 
-AUTHORED = ("physics.jsonl", "design.jsonl", "refusals.jsonl", "lookalikes.jsonl")
+AUTHORED = ("physics.jsonl", "design.jsonl", "refusals.jsonl", "lookalikes.jsonl",
+            # D40: recovery from a failed calculator call. Every failed call carries
+            # train:false, so the broken expression is context, never a target.
+            "calc_recovery.jsonl")
 EVAL_FILES = ("eval/bank.jsonl", "eval/dev.jsonl", "eval/report.jsonl")
 
 # GSM8K writes each arithmetic step as "<<expr=value>>value", sometimes with the value
@@ -54,17 +57,26 @@ _FINAL = re.compile(r"^####\s*(.+?)\s*$", re.MULTILINE)
 
 
 def write_jsonl(path: Path, rows: list[dict]) -> str:
-    """Write JSONL and return its SHA-256.
+    """Write JSONL and return its SHA-256. Refuses duplicate ids.
 
     U+2028 and U+2029 are valid inside a JSON string, but Python's str.splitlines() treats both
     as line breaks, so any line-based reader cuts such a record in half. Eight arrived with
     smol-smoltalk web text on 2026-12-21 and broke train/sft/sft.py on line 27,217. They are
     escaped here; every other character stays as written, so the file remains readable.
     """
+    # Refuse duplicate ids here, at the one place every split is written, rather
+    # than per source: train/sft/sft.py rejects them outright, so a duplicate that
+    # reaches disk is only discovered when fine-tuning refuses to start. 45 did,
+    # on 2026-12-21, found by review rather than by the build.
+    ids = [r.get("id") for r in rows]
+    if len(set(ids)) != len(ids):
+        dupes = {i: n for i, n in Counter(ids).items() if n > 1}
+        raise SystemExit(f"{path}: {len(dupes)} duplicate ids over {len(ids) - len(set(ids))} "
+                         f"extra rows; train/sft/sft.py would refuse this file")
     text = "".join(
         json.dumps(r, ensure_ascii=False).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
         + "\n" for r in rows)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     if text.count("\n") != len(text.splitlines()):
         raise SystemExit(f"{path}: a written line still contains a character splitlines() breaks on")
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -176,9 +188,16 @@ def scan_smoltalk(paths: list[Path]) -> tuple[list[str], Counter]:
     return hashes, why
 
 
-def collect_smoltalk(paths: list[Path], keep: set[str]) -> list[dict]:
-    """Pass 2: re-read and keep exactly the selected conversations."""
+def collect_smoltalk(paths: list[Path], keep: set[str]) -> tuple[list[dict], int]:
+    """Pass 2: re-read and keep exactly the selected conversations.
+
+    -> (rows, duplicates dropped). smol-smoltalk repeats whole conversations, and
+    the id is derived from the conversation hash, so emitting one row per parquet
+    row produced rows sharing an id -- which train/sft/sft.py refuses outright.
+    """
     out: list[dict] = []
+    emitted: set[str] = set()
+    dupes = 0
     for p in paths:
         f = pq.ParquetFile(p)
         for batch in f.iter_batches(batch_size=2000, columns=["messages", "source"]):
@@ -189,13 +208,17 @@ def collect_smoltalk(paths: list[Path], keep: set[str]) -> list[dict]:
                 h = _conv_hash(row["messages"])
                 if h not in keep:
                     continue
+                if h in emitted:
+                    dupes += 1
+                    continue
+                emitted.add(h)
                 out.append({
                     "id": f"smoltalk-{h[:16]}",
                     "messages": [{"role": m["role"], "content": m["content"]} for m in row["messages"]],
                     "kind": "normal",
                     "source": f"smol-smoltalk/{row.get('source') or 'unknown'}",
                 })
-    return out
+    return out, dupes
 
 
 # ---------------------------------------------------------------- shared steps
@@ -289,14 +312,24 @@ def main() -> int:
     smol_paths = sorted((raw / "smol_smoltalk").glob("*.parquet"))
     hashes, why = scan_smoltalk(smol_paths)
     stats["dropped"]["smoltalk_ineligible"] = dict(why)
-    stats["counts"]["smoltalk_eligible"] = len(hashes)
+    stats["counts"]["smoltalk_eligible"] = len(set(hashes))
+    stats["counts"]["smoltalk_eligible_rows"] = len(hashes)
     log(f"smol-smoltalk: {len(hashes)} eligible of {len(hashes) + sum(why.values())}; skipped {dict(why)}")
     if len(hashes) < a.sample:
         raise SystemExit(f"only {len(hashes)} eligible conversations, fewer than --sample {a.sample}")
-    keep = set(sorted(hashes)[: a.sample])  # smallest hashes: deterministic, no cherry-picking
-    smol = collect_smoltalk(smol_paths, keep)
+    # Deduplicate before selecting: scan_smoltalk appends one hash per parquet row,
+    # so a conversation present k times contributed k identical hashes and the old
+    # `set(sorted(hashes))` collapse could still leave the row count equal to
+    # --sample, hiding the duplicates from the guard below.
+    keep = set(sorted(set(hashes))[: a.sample])  # smallest hashes: deterministic, no cherry-picking
+    smol, smol_dupes = collect_smoltalk(smol_paths, keep)
+    stats["dropped"]["smoltalk_duplicate_conversation"] = smol_dupes
+    if smol_dupes:
+        log(f"smol-smoltalk: dropped {smol_dupes} repeat copies of selected conversations")
     if len(smol) != a.sample:
         raise SystemExit(f"selected {a.sample} hashes but collected {len(smol)} rows (hash collision?)")
+    if len({r['id'] for r in smol}) != len(smol):
+        raise SystemExit("smol-smoltalk rows still carry duplicate ids after deduplication")
     log(f"smol-smoltalk: kept {len(smol)}")
 
     # 3. gsm8k ----------------------------------------------------------------
@@ -330,13 +363,52 @@ def main() -> int:
     log(f"PII scrub: {dict(hits)}")
 
     # 5. decontamination ------------------------------------------------------
+    # Three tests, because exact equality alone was weaker than both the consumer
+    # and the pretraining corpus. train/sft/sft.py also refuses a bank prompt that
+    # is merely *contained* in a training prompt, so a row this build accepted
+    # could abort the fine-tuning run; and the project guardrail requires n-gram
+    # overlap, which data/pipeline/core.py applies to the corpus and this did not.
     bank = eval_prompts()
+    if not bank:
+        raise SystemExit("decontamination: the eval bank parsed to zero prompts -- refusing to "
+                         "build against an empty bank (schema drift or a truncated file?)")
+    long_bank = [b for b in bank if len(b) >= 40]
+    K = 13  # same n as data/pipeline/core.py's long-gram test
+
+    def _grams(text: str, n: int = K) -> set:
+        w = _norm(text).split()
+        return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
+
+    bank_grams: set = set()
+    for b in bank:
+        bank_grams |= _grams(b)
+
+    def _why(r: dict):
+        for m in r["messages"]:
+            if m["role"] != "user" or not isinstance(m["content"], str):
+                continue
+            u = _norm(m["content"])
+            if u in bank:
+                return "exact"
+            if any(b in u for b in long_bank):
+                return "contained"
+            if bank_grams and _grams(m["content"]) & bank_grams:
+                return f"ngram{K}"
+        return None
+
     before = len(rows)
-    rows = [r for r in rows if not any(
-        _norm(m["content"]) in bank for m in r["messages"]
-        if m["role"] == "user" and isinstance(m["content"], str))]
+    reasons: Counter = Counter()
+    keep = []
+    for r in rows:
+        w = _why(r)
+        if w:
+            reasons[w] += 1
+        else:
+            keep.append(r)
+    rows = keep
     stats["dropped"]["eval_prompt_overlap"] = before - len(rows)
-    log(f"decontamination: dropped {before - len(rows)} against {len(bank)} eval prompts")
+    stats["dropped"]["eval_prompt_overlap_by_test"] = dict(reasons)
+    log(f"decontamination: dropped {before - len(rows)} against {len(bank)} eval prompts {dict(reasons)}")
 
     # 6. length ---------------------------------------------------------------
     tok_path = str(ROOT / a.tokenizer)
@@ -352,9 +424,14 @@ def main() -> int:
             kept.append(r)
     stats["dropped"]["too_long"] = too_long
     stats["dropped"]["unrenderable"] = unrenderable
-    good = [n for n in lengths if n > 0]
+    # Median over KEPT rows only. It used to be taken over every renderable row,
+    # including the ~96k dropped for exceeding --seq, so the published "median"
+    # described a population that is not in the dataset: 947 against a true mean
+    # of 509 with a hard cap of 1024.
+    good = [n for n in lengths if 0 < n <= a.seq]
     stats["counts"]["token_length"] = {
-        "median": sorted(good)[len(good) // 2], "max_kept": max((n for n in lengths if 0 < n <= a.seq), default=0),
+        "median": (sorted(good)[len(good) // 2] if good else 0),
+        "max_kept": max((n for n in lengths if 0 < n <= a.seq), default=0),
         "total_tokens": sum(n for n in lengths if 0 < n <= a.seq),
     }
     rows = kept
@@ -382,11 +459,17 @@ def main() -> int:
           if m["role"] == "user" and isinstance(m["content"], str)}
     clash = vp & tp
     if clash:
+        before_rows = len(train)
         train = [r for r in train if not any(
             _norm(m["content"]) in clash for m in r["messages"]
             if m["role"] == "user" and isinstance(m["content"], str))]
+        # Both numbers, because they differ by two orders of magnitude: smol-smoltalk
+        # repeats prompts heavily, so a few clashing prompts cost thousands of rows.
+        # Recording only the prompt count reported 27 while 4,996 rows were removed.
         stats["dropped"]["train_val_prompt_clash"] = len(clash)
-        log(f"split: removed {len(clash)} prompts from train that also appear in val")
+        stats["dropped"]["train_val_prompt_clash_rows"] = before_rows - len(train)
+        log(f"split: removed {before_rows - len(train)} train rows carrying "
+            f"{len(clash)} prompts that also appear in val")
 
     # 8. write ----------------------------------------------------------------
     train_sha = write_jsonl(out / "train.jsonl", train)

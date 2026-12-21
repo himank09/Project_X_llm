@@ -100,7 +100,7 @@ def _measure_rss_and_load(
         b = _parse_bench_line(p.stderr)
         mmap_runs.append(b["mmap_ms"])
         init_runs.append(b["init_ms"])
-        ft_runs.append(b["first_tok_ms"])
+        ft_runs.append(b["prompt_tok0_ms"])
         rss_short.append(_parse_macos_max_rss(p.stderr))
 
     # Peak RSS at full context (1000 tokens + 4 decode steps) so KV cache + tok_emb are fully faulted
@@ -128,8 +128,8 @@ def _measure_rss_and_load(
         "mmap_ms_max": round(max(mmap_runs), 3),
         "init_ms_median": round(statistics.median(init_runs), 3),
         "init_ms_max": round(max(init_runs), 3),
-        "first_tok_ms_median": round(statistics.median(ft_runs), 3),
-        "first_tok_ms_max": round(max(ft_runs), 3),
+        "prompt_tok0_ms_median": round(statistics.median(ft_runs), 3),
+        "prompt_tok0_ms_max": round(max(ft_runs), 3),
         "peak_rss_short_bytes": max(rss_short),
         "peak_rss_short_mib": round(max(rss_short) / (1024**2), 2),
         "peak_rss_ctx1000_bytes": rss_full,

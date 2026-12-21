@@ -2729,7 +2729,7 @@ static int xlm_main(int argc, char **argv) {
     double t_init1 = now_sec();
     Rng rng = {.state = seed};
     bool io_ok = true;
-    double first_tok_ms = 0.0;
+    double prompt_tok0_ms = 0.0;
     size_t n_generated = 0U;
     uint32_t model_steps = 0U;
     bool stopped_on_eos = false;
@@ -2741,7 +2741,7 @@ static int xlm_main(int argc, char **argv) {
         double t_step0 = now_sec();
         forward_token(&model, &state, &pool, prompt_ids[i], (uint32_t)i, need_logits);
         if (i == 0U) {
-            first_tok_ms = (now_sec() - t_step0) * 1e3;
+            prompt_tok0_ms = (now_sec() - t_step0) * 1e3;
         }
         if (dump_fp) {
             if (fwrite(state.logits, sizeof(float), model.vocab_size, dump_fp) != model.vocab_size) {
@@ -2931,11 +2931,11 @@ static int xlm_main(int argc, char **argv) {
             }
         }
         fprintf(stderr,
-                "BENCH threads=%u mmap_ms=%.3f init_ms=%.3f first_tok_ms=%.3f "
+                "BENCH threads=%u mmap_ms=%.3f init_ms=%.3f prompt_tok0_ms=%.3f "
                 "prefill_ms=%.3f decode_ms=%.3f "
                 "step_min_ms=%.3f step_median_ms=%.3f step_max_ms=%.3f "
                 "avg_tok_s=%.2f worst_tok_s=%.2f\n",
-                n_threads, mmap_ms, init_ms, first_tok_ms, prefill_ms, decode_ms,
+                n_threads, mmap_ms, init_ms, prompt_tok0_ms, prefill_ms, decode_ms,
                 step_min_ms, step_med_ms, step_max_ms, avg_tps, worst_tps);
     }
 

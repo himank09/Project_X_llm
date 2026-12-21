@@ -55,7 +55,7 @@ RSS_CTX_STEPS = 4
 EXPORT_NICE = 19
 EXPORT_TIMEOUT_S = 1800  # f32,q8,q4 of the 110M step-100 snapshot took 29 s on an M6; far above 2x that
 RUNTIME_TIMEOUT_S = 600
-BENCH_KEYS = ("threads", "init_ms", "first_tok_ms", "prefill_ms", "decode_ms", "avg_tok_s")
+BENCH_KEYS = ("threads", "init_ms", "prompt_tok0_ms", "prefill_ms", "decode_ms", "avg_tok_s")
 BUSY_LOAD = 1.0  # 1-min load average at start at or above this gets a warning on the speed numbers
 
 
@@ -291,10 +291,10 @@ def measure_speed(xlm: Path, vocab_size: int, threads: int) -> dict:
         # avg_tok_s: the runtime's mean over decode steps 2..64 (step 1 is part of prefill).
         "decode_tok_s": summarize([r["avg_tok_s"] for r in runs]),
         # Time from the first prompt token to the first generated token for the 64-token prompt
-        # (the runtime's prefill_ms; excludes model load). See DECISIONS.md P1 for why not first_tok_ms.
+        # (the runtime's prefill_ms; excludes model load). See DECISIONS.md P1 for why not prompt_tok0_ms.
         "first_token_latency_ms": summarize([r["prefill_ms"] for r in runs]),
-        # The runtime's own first_tok_ms: one forward pass of prompt position 0 only.
-        "runtime_first_tok_ms": summarize([r["first_tok_ms"] for r in runs]),
+        # The runtime's own prompt_tok0_ms: one forward pass of prompt position 0 only.
+        "runtime_prompt_tok0_ms": summarize([r["prompt_tok0_ms"] for r in runs]),
         "load_init_ms": summarize([r["init_ms"] for r in runs]),
     }
 

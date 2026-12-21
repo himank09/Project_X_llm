@@ -201,11 +201,11 @@ class Parsers(unittest.TestCase):
                 self.ptr.parse_parity(m, ["q8"])
 
     def test_parse_bench(self):
-        line = ("BENCH threads=2 mmap_ms=0.1 init_ms=1.0 first_tok_ms=7.0 prefill_ms=230.0 decode_ms=290.0 "
+        line = ("BENCH threads=2 mmap_ms=0.1 init_ms=1.0 prompt_tok0_ms=7.0 prefill_ms=230.0 decode_ms=290.0 "
                 "step_min_ms=4.0 step_median_ms=4.6 step_max_ms=6.0 avg_tok_s=217.09 worst_tok_s=160.0")
         ids = "ids: " + ",".join("5" for _ in range(64)) + "\ntext: x\n"
         v = self.ptr.parse_bench(line + "\n", ids, 2, "m")
-        self.assertEqual((v["avg_tok_s"], v["prefill_ms"], v["first_tok_ms"]), (217.09, 230.0, 7.0))
+        self.assertEqual((v["avg_tok_s"], v["prefill_ms"], v["prompt_tok0_ms"]), (217.09, 230.0, 7.0))
         bad = {
             "no BENCH": ("", ids, 2),
             "two BENCH": (line + "\n" + line, ids, 2),

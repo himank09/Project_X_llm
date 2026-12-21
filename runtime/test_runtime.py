@@ -3676,7 +3676,9 @@ class TestRuntimeContract(unittest.TestCase):
             new_err = p_new.stderr.decode("utf-8", errors="strict")
             self.assertIn("BENCH ", old_err)
             self.assertIn("BENCH ", new_err)
-            old_keys = bench_key_re.findall(old_err)
+            # The one intended change since the frozen binary: first_tok_ms was renamed prompt_tok0_ms, because it
+            # times prompt position 0's forward pass only and kept being read as time-to-first-token.
+            old_keys = ["prompt_tok0_ms" if k == "first_tok_ms" else k for k in bench_key_re.findall(old_err)]
             new_keys = bench_key_re.findall(new_err)
             self.assertTrue(old_keys, f"{qlabel} --bench keys empty")
             self.assertEqual(new_keys, old_keys, f"{qlabel} --bench stderr field keys mismatch")

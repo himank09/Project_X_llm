@@ -74,6 +74,7 @@ jobs:
             security/test_poison_scan.py
             sft_data/test_prepare.py
             sandbox/test_sandbox.py
+            release/test_release.py
           )
           failed=0
           for t in "${suites[@]}"; do

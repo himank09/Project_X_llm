@@ -3,7 +3,7 @@
 - **Date:** 2026-12-20 23:26:51 IST
 - **Contract:** `contracts/W5_windows_linux_x86.md`
 - **Host verified on:** macOS ARM64 (`Darwin arm64`, Apple clang 21.0.0 `clang-2100.5.3.3`, Python 3.14.11, Unicode 16.0.0, NumPy 2.5.5)
-- **x86-64 Linux & Windows status:** **UNVERIFIED until CI runs** (no x86-64 execution on this Mac per D26; no network/push per W5).
+- **x86-64 Linux & Windows status:** **Verified 2026-12-21.** Both CI jobs pass (run 50765050186), and the macOS reference matches all five x86-64 builds (see the cross-platform row in section 3).
 
 ---
 
@@ -186,7 +186,7 @@ Every x86-64 and Windows item below is explicitly **UNVERIFIED until CI runs** o
 | `runtime/test_runtime.py` on Linux & Windows x86-64 (documented skips: `test_01` MLX macOS-only; pre-W* macOS baselines; Windows raw-byte argv → `--text-file`/`--calc-eval-batch`) | **UNVERIFIED until CI runs** | `unittest` steps on both runners |
 | Calc-eval parity batch & BPE encoder parity batch on Linux & Windows x86-64 | **UNVERIFIED until CI runs** | `xcheck.py calc-parity` and `verify_encoder.py --parity-only --asan` on both runners |
 | Linux ASan/UBSan/LSan short fuzz pass (`1,300` cases) | **UNVERIFIED until CI runs** | `runtime/fuzz.py` step on `ubuntu-latest` |
-| Cross-platform logits comparison (`macOS ARM` vs `Linux x86-64` vs `Windows x86-64`, `<= 1e-4` & identical greedy tokens) | **UNVERIFIED until CI runs** | Download `runtime-logits-linux-x86_64` & `runtime-logits-windows-x86_64` artifacts and run `python runtime/xcheck.py compare logits_macos.json logits_linux_*.json logits_windows_*.json` |
+| Cross-platform logits comparison (`macOS ARM` vs `Linux x86-64` vs `Windows x86-64`, `<= 1e-4` & identical greedy tokens) | **Verified 2026-12-21:** macOS arm64 vs all 5 x86-64 builds from run 50765050186, 27 cases each, max abs diff 8.9e-07 (portable) / 6.6e-07 (AVX2), greedy tokens identical. No CI job runs this comparison yet. | Download `runtime-logits-linux-x86_64` & `runtime-logits-windows-x86_64` artifacts and run `python runtime/xcheck.py compare logits_macos.json logits_linux_*.json logits_windows_*.json` |
 | Pinned GitHub Action SHAs in `.github/workflows/runtime-x86.yml` (`actions/checkout`, `actions/setup-python`, `actions/upload-artifact`) | **UNVERIFIED (no network during W5)** | Before first push, run `git ls-remote https://github.com/actions/<repo>.git refs/tags/<tag>` to confirm the 3 SHAs |
 
 ---

@@ -75,6 +75,7 @@ jobs:
             sft_data/test_prepare.py
             sandbox/test_sandbox.py
             release/test_release.py
+            release/test_post_train_report.py
           )
           failed=0
           for t in "${suites[@]}"; do

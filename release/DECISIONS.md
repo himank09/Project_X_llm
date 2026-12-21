@@ -213,3 +213,149 @@ One slip: the mutation command saved the pre-mutation source hashes to `/tmp/r1r
 "create files only inside `release/`". The same command deleted it after the hash check. No other files were created
 outside `release/`. I didn't read, list, or create anything under `~/.ssh`, didn't open any key or credential file, and
 didn't run git. Every subprocess the tests start runs with `HOME` set to a temp directory and `SSH_AUTH_SOCK` removed.
+
+## P1
+
+Contract `contracts/P1_post_train_report.md`. Files created: `release/post_train_report.py`,
+`release/test_post_train_report.py`, `release/REPORT_P1.md`, and this section. No other file in `release/` was edited.
+
+### P1-D1. `--threads 2` can't reach the export's own runtime calls, so the export runs under `nice -n 19`
+
+*********CRITICAL DECISION*********
+Himank asked for `--threads 2` on runtime calls so the live m110 run keeps the CPU. The report tool's own runtime calls
+(peak-RSS and `--bench`) all pass `--threads N`, and every run in this session used `--threads 2`. But step 1 requires
+calling `python -m export.export_model`, and its parity runs start `runtime/xlm` without `--threads`. That means the
+runtime default, min(cores, 8) = 8 threads on this 12-core M6. MLX's CPU forward inside the export is also
+multi-threaded. `export/` is off limits, so I can't add the flag. What I did: the export subprocess runs under
+`nice -n 19`, so it yields CPU to the training run. If `nice` can't lower the priority, the tool logs a WARNING and
+continues. Cost: the export phase (28 s here) still briefly used up to 8 cores at the lowest priority. If that's not
+acceptable, the fix is a `--threads` option in `export_model.py`, which is outside P1.
+*********End of Decision*********
+
+The contract's default `--threads 4` is unchanged. Everything run here passed `--threads 2` explicitly.
+
+### P1-D2. "First-token latency" is the runtime's `prefill_ms`, not its `first_tok_ms`
+
+*********CRITICAL DECISION*********
+The runtime's BENCH field `first_tok_ms` times only the forward pass of prompt position 0 (xlm.c, prefill loop). It
+is not the time until the first generated token. For the 64-token prompt on f32 that's 21.9 ms against 452.0 ms (medians, in the step-100 run in REPORT_P1.md). The
+report's "First-token ms" column uses `prefill_ms` instead: from the first prompt token to the first sampled token,
+which is what a model-card reader means by first-token latency. It excludes process start and model load. Both raw
+fields are kept in the JSON (`runtime_first_tok_ms` and `load_init_ms`). If the card should define the term
+differently, change `measure_speed` and the MD header together.
+*********End of Decision*********
+
+### P1-D3. How q4 is requested
+
+The contract's CLI has no `--quant`, but its tests need "q4 requested without `--q4-min-cosine`" to be expressible.
+I added `--quant` (default `f32,q8`, same name and format as export_model's flag). `--q4-min-cosine X` adds q4. If
+`--quant` includes q4 without a threshold, the tool refuses before creating anything, with export_model's own message.
+
+### P1-D4. Output layout and failure behavior
+
+- `<out>` is created up front. The export goes to `<out>/export`. export_model stages in `<out>/export.tmp` and renames
+  only after every gate passes, so the export's `MANIFEST.json` run command names the real path.
+- Export logs go to `<out>/export_stdout.log` and `<out>/export_stderr.log`.
+- The report JSON and MD are written last, each through tmp + `os.replace`. A failed run leaves `<out>` with logs and
+  no report, and says so. The next run needs a new `--out`.
+- An existing `--out` is refused, and so is an `--out` equal to or inside `--run`. That case came from the Literal
+  review: the run dir is read-only to this tool.
+
+### P1-D5. Accuracy is parsed, never recomputed
+
+- Accuracy comes from `<out>/export/MANIFEST.json` → `parity[<fmt>]`. That's export_model's own output, and the same
+  numbers it prints.
+- `max_abs_logit_diff`, `top1_agreement`, and `min_cosine` must be finite numbers; bools and strings are refused. A
+  missing format or key fails the run.
+- The MD also shows export_model's `greedy_matches_mlx` / `chat_matches_mlx`, and adds a "Gates" list stating what the
+  export actually enforced. With `--q4-min-cosine 0.0` the q4 line says no bar was applied. That came from both
+  reviews: the step-100 q4 has `chat_matches_mlx: false`, and the first version hid it.
+- Headers say "vs fp32", and the footnote gives the probe count (1,068 positions, longest 1,024). That makes clear
+  these are fidelity numbers, not eval-bank accuracy, which is still D24's input.
+- The tool also cross-checks the manifest's `source_snapshot_sha256` against the snapshot's SHA-256 and requires a
+  `files_sha256` entry for each measured `.xlm`.
+
+### P1-D6. Memory and speed method
+
+- **RSS:** `runtime.rss_check.peak_kib` is imported and called on each exported file, with rss_check's two cases.
+  - The short case is `--ids 1 --steps 1`.
+  - The ctx1000 case is the same 1000-id sequence `1 + (i*7919) % (vocab-1)`, with 4 steps.
+  - `rss_check.py` is unchanged. `peak_kib` has no timeout, so the call runs under a `SIGALRM` of 600 s. When it fires,
+    `subprocess.run` kills its child and the tool fails closed.
+- **Speed:** 5 runs per format of `--ids <first 64 ids of the same sequence> --steps 64 --threads N --bench`, at
+  default temperature 0 (greedy).
+  - Each run is checked for a single BENCH line, the requested thread count, and exactly 64 generated ids.
+  - Decode tok/s is the runtime's `avg_tok_s`, which averages decode steps 2..64 at positions 64–127, so it's short
+    context.
+  - Median, min, max, and all 5 raw values go in the JSON.
+  - Runs come after the RSS runs, so the page cache is warm. The MD says so.
+
+### P1-D7. Load average and the "busy machine" warning
+
+The 1-min load average is recorded at start (before the export), after the export, and at the end. If the load at
+start is >= 1.0, the MD carries a warning not to use the speed numbers as release numbers. Why: the two step-100 runs
+in this session, 7 minutes apart, gave q4 decode medians of 149.30 and 200.79 tok/s (a 34% swing). Over the same
+interval RSS moved by at most 0.01 MiB and parity didn't change at all. Speed on a shared machine isn't a
+model-card number.
+
+### P1-D8. Snapshot, hardware, timeouts, exit codes
+
+- **Snapshot:** `best` is resolved through `snapshots/best.json`, and the resolved name is what gets passed to the
+  export, so the file can't change in between.
+  - SHA-256 comes from the `.sha256` sidecar, as the contract says, or is computed if there's no sidecar.
+  - The computed branch can't produce a report in practice, because export_model refuses a snapshot with no sidecar.
+    It's kept because the contract specifies it.
+- **Hardware:**
+  - macOS: `mac_ver`, `sysctl machdep.cpu.brand_string`, `hw.memsize`.
+  - Linux: `/etc/os-release` + kernel, `/proc/cpuinfo` "model name", `/proc/meminfo`.
+  - `cpu_count` is the logical count.
+  - Any other OS is refused, and so is any empty field, rather than writing an unattributed report.
+- **Timeouts:** export 1800 s (it took 28–29 s here). It runs in its own session, so a timeout kills the export *and*
+  the runtime processes it started (that group only). Each bench run is capped at 600 s.
+- **Exit codes:**
+  - Export failure: the export's own exit code, with 128+N for signal N and 124 for a timeout.
+  - 2: refused or fail-closed check.
+  - 3: unexpected I/O or parse error.
+  - 0: a report was written.
+
+### P1-D9. Sandbox note
+
+Antigravity's command sandbox hides the Metal device, so `import mlx.core` fails there. It also forbids
+`setpriority`. The first sandboxed run failed closed, as designed: export exit 1, stderr tail shown, nothing measured.
+The step-100 runs and the full test suite ran outside the sandbox. The parser tests and the four fail-closed tests that
+don't need MLX also pass inside it.
+
+### P1-D10. Review (two tracks, one round)
+
+- **Literal:** no Critical or High. I fixed 6 Mediums:
+  - the export-failure test passed on any crash (it now asserts `JSONDecodeError` from `Tokenizer.load`)
+  - the hidden chat-mismatch flag
+  - no tests for the fail-closed parsers (added `Parsers`, with `parse_bench` split out of `bench_once`)
+  - no timeout on the RSS runs
+  - orphaned grandchildren when the export times out
+  - `--out` allowed inside `--run`
+- **Literal Lows fixed:** a required `files_sha256` entry, an empty macOS version now fails the hardware check, the
+  run-dir test now also compares directories, and exit 3 for unexpected errors.
+- **Intent:** one High, the q4 row looking accepted, now fixed by the gate list and the flags column. Mediums fixed:
+  the "Top-1" header ambiguity, and no warning on contaminated speed.
+- **Intent Mediums answered in the docs (REPORT_P1.md):**
+  - Release procedure under a real D24 bar: if the final q4 misses the bar, the export fails and nothing is reported.
+    So measure with `--q4-min-cosine 0.0`, then apply D24 to the q4 numbers.
+  - The missing REPORT_P1.md and P1 section, which are now written.
+- **Intent Lows fixed:** warm-cache and short-context labels, and passing the resolved snapshot name.
+- **Not done (Low):**
+  - P-core/E-core split in the hardware block
+  - per-format load sampling
+  - requiring f32 and q8 in `--quant`
+- After the fixes there was no second review round. They're covered by the 9 tests, all passing.
+
+### P1-D11. Files touched outside `release/`
+
+- I created nothing in the repo outside the four P1 files. Running the tool and the tests also left
+  `release/__pycache__/` entries.
+- The step-100 output, 591 MB with the three `.xlm` files, plus logs, is in this conversation's scratch dir. Test
+  outputs went to temp dirs that are deleted afterwards.
+- Read-only use of `runs/lr_sweep/lr_4.00e-04_s0`. The e2e test checks size and mtime of every entry before and after.
+- `runs/m110/`: never read, written, or locked. One `ls runs` at the start printed the directory name `m110` alongside
+  `lr_sweep`. Nothing inside it was listed or opened.
+- No git. Nothing under `~/.ssh`, no `.env*`, no key or credential file, no network.

@@ -1,4 +1,4 @@
-# Model card: xlm-110m (draft)
+# Model card: Vyom 1.0.0 (draft)
 
 Status: **draft for the first release (S1-H).** Sections marked *Filled at release* depend on the trained model and are
 completed from the run's own records (`runs/m110/`, the C9 eval reports) when the release bundle is built. Nothing in
@@ -6,7 +6,7 @@ this draft reports a trained-model result.
 
 ## What it is
 
-A 110,119,680-parameter decoder-only language model, trained from scratch for college coursework help: explanations,
+Vyom is a 110,119,680-parameter decoder-only language model, trained from scratch for college coursework help: explanations,
 coding, physics, math with a calculator tool, and simple diagrams (SVG, matplotlib, Mermaid). It runs on an ordinary
 CPU through a small C runtime (`runtime/`), with no GPU and no Python needed at inference.
 
@@ -223,7 +223,7 @@ per-file license metadata must ship with the model.
 
 ## Verifying a download
 
-Each release ships with `SHA256SUMS`, signed with `ssh-keygen -Y sign` under the namespace `xlm-release`. The public key
+Each release ships with `SHA256SUMS`, signed with `ssh-keygen -Y sign` under the namespace `vyom-release`. The public key
 is published separately from the files. See `release/README.md`. The runtime can also check the model file itself:
 `xlm <model.xlm> --sha256 <hash from SHA256SUMS> ...` refuses to load a file whose hash doesn't match.
 

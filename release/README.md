@@ -1,13 +1,13 @@
-# Verifying an xlm release
+# Verifying a Vyom release
 
-Each release is a folder `xlm-<version>/` containing the model files, a `release.json` that states the version, a
+Each release is a folder `vyom-<version>/` containing the model files, a `release.json` that states the version, a
 `SHA256SUMS` list covering all of them (including `release.json`), and its signature `SHA256SUMS.sig`. Because
 `release.json` is listed in the signed `SHA256SUMS`, the signature covers the version: an old release can't be
 relabeled as a newer one. The signing public key is published separately from the release, as an `allowed_signers`
 line:
 
 ```
-<signer identity> namespaces="xlm-release" ssh-ed25519 AAAA...
+<signer identity> namespaces="vyom-release" ssh-ed25519 AAAA...
 ```
 
 Get that line from the separately published location, not from the same place you downloaded the release. Save it as
@@ -18,12 +18,12 @@ Get that line from the separately published location, not from the same place yo
 Pass the version you mean to install with `--expect-version`. This is the recommended way to verify:
 
 ```sh
-python -m release.verify_release xlm-<version> --allowed-signers allowed_signers --identity "<signer identity>" \
+python -m release.verify_release vyom-<version> --allowed-signers allowed_signers --identity "<signer identity>" \
     --expect-version <version>
 ```
 
 Exit code 0 and `PASSED` mean the signature is valid, every listed file (including `release.json`) matches its hash,
-nothing unlisted is in the folder, the signed version equals the folder name `xlm-<version>`, and it equals
+nothing unlisted is in the folder, the signed version equals the folder name `vyom-<version>`, and it equals
 `--expect-version`. The verified version is printed as `version: <v>`. Anything else prints `FAIL` lines and exits 1:
 don't use the files. Without `--expect-version` the folder name is still checked against the signed version, but
 nothing checks that it's the version you wanted.
@@ -31,8 +31,8 @@ nothing checks that it's the version you wanted.
 ## Without this repo
 
 ```sh
-cd xlm-<version>
-ssh-keygen -Y verify -f ../allowed_signers -I "<signer identity>" -n xlm-release -s SHA256SUMS.sig < SHA256SUMS
+cd vyom-<version>
+ssh-keygen -Y verify -f ../allowed_signers -I "<signer identity>" -n vyom-release -s SHA256SUMS.sig < SHA256SUMS
 shasum -a 256 -c SHA256SUMS        # Linux: sha256sum -c SHA256SUMS
 ```
 
@@ -55,7 +55,7 @@ file names and the hash from the bundle's `release.json` (`files[]`), or from `S
 that both agree with the files. The vocabulary is `tokenizer.vocab`:
 
 ```sh
-runtime/xlm xlm-<version>/<model>.xlm --sha256 <64-hex hash> --vocab xlm-<version>/tokenizer.vocab \
+runtime/xlm vyom-<version>/<model>.xlm --sha256 <64-hex hash> --vocab vyom-<version>/tokenizer.vocab \
     --chat "What is Newton's second law?" --steps 512 --stop-eos --calc
 ```
 

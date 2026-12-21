@@ -1,6 +1,6 @@
-# xlm: a small language model built from scratch
+# Vyom: a small language model built from scratch
 
-A 110M-parameter language model for college coursework (explanations, coding, physics, math with a calculator tool,
+Vyom is a 110M-parameter language model for college coursework (explanations, coding, physics, math with a calculator tool,
 and simple diagrams), built entirely from scratch: data pipeline, tokenizer, training loop, evaluation, and a small C
 runtime that runs it on an ordinary CPU with 16 GB of RAM or less. No pretrained weights are used.
 
@@ -50,10 +50,11 @@ Linux and Windows x86-64.
 ## Running a model
 
 ```bash
-runtime/xlm model.xlm --vocab model.vocab --chat "What is Newton's second law?" --steps 128 --stop-eos --calc
+runtime/xlm vyom-1.0.0/model_q8.xlm --vocab vyom-1.0.0/tokenizer.vocab --chat "What is Newton's second law?" --steps 128 --stop-eos --calc
 ```
 
-Check a downloaded release before using it; see [`release/README.md`](release/README.md).
+The runtime program is called `xlm` and reads `.xlm` weight files, the project's internal format. Check a downloaded
+release before using it; see [`release/README.md`](release/README.md).
 
 ## License
 

@@ -3,7 +3,7 @@
     python -m release.make_release --model <file.xlm> --vocab <file.vocab> --card <MODEL_CARD.md> \
         --version <MAJOR.MINOR.PATCH> --out <dir> --key <private key path> [--extra <file> ...]
 
-Layout: <out>/xlm-<version>/{inputs..., release.json, SHA256SUMS, SHA256SUMS.sig}.
+Layout: <out>/vyom-<version>/{inputs..., release.json, SHA256SUMS, SHA256SUMS.sig}.
 release.json is written before SHA256SUMS and listed in it, so the signature covers the version (Revision 1).
 The private key path is only passed to `ssh-keygen`; this script never opens, prints, or copies the key.
 """
@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-NAMESPACE = "xlm-release"
+NAMESPACE = "vyom-release"
 XLM_MAGIC = b"XLM1"  # runtime/FORMAT.md section 1.1, bytes 0..3
 SUMS_NAME = "SHA256SUMS"
 SIG_NAME = "SHA256SUMS.sig"
@@ -138,7 +138,7 @@ def build(args: argparse.Namespace) -> int:
         raise ReleaseError(f"--out already exists (refusing to overwrite): {out}")
 
     # ---- 2..5. Build; on any failure remove the --out we created in this run. ----
-    bundle = out / f"xlm-{args.version}"
+    bundle = out / f"vyom-{args.version}"
     out.absolute().parent.mkdir(parents=True, exist_ok=True)
     try:
         os.mkdir(out)  # atomic: fails if something appeared at --out since the check above

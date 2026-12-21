@@ -29,7 +29,7 @@ from runtime.export import export_vocab, export_xlm, make_random, make_synthetic
 
 RUNTIME_BIN = REPO_ROOT / "runtime" / "xlm"
 IDENTITY = "release-test@xlm.invalid"
-NAMESPACE = "xlm-release"
+NAMESPACE = "vyom-release"
 VERSION = "0.1.0"
 # Tiny shape from runtime/test_runtime.py (dim 24, 2 layers, 2 heads, ffn 36), with vocab 272 = 256 bytes + 16
 # specials so make_synthetic_tokenizer can build a real .vocab v2 for the same model.
@@ -85,7 +85,7 @@ class ReleaseTests(unittest.TestCase):
 
         cls.out = cls.tmp / "out_base"
         cls.make_result = cls.make(cls.base_args(cls.out))
-        cls.bundle = cls.out / f"xlm-{VERSION}"
+        cls.bundle = cls.out / f"vyom-{VERSION}"
         cls.case_counter = 0
 
     @classmethod
@@ -135,7 +135,7 @@ class ReleaseTests(unittest.TestCase):
         type(self).case_counter += 1
         return self.tmp / f"out_{type(self).case_counter}"
 
-    def copy_bundle(self, dirname: str = f"xlm-{VERSION}") -> Path:
+    def copy_bundle(self, dirname: str = f"vyom-{VERSION}") -> Path:
         dst = self.fresh_out() / dirname
         shutil.copytree(self.bundle, dst, symlinks=True)
         return dst
@@ -186,7 +186,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(
             sorted(os.listdir(self.bundle)), sorted(names + ["SHA256SUMS", "SHA256SUMS.sig", "release.json"])
         )
-        self.assertEqual(os.listdir(self.out), [f"xlm-{VERSION}"])
+        self.assertEqual(os.listdir(self.out), [f"vyom-{VERSION}"])
 
         # Exact sha256sum format, sorted by name, computed independently here. Revision 1: release.json is listed.
         signed = sorted(names + ["release.json"])
@@ -233,7 +233,7 @@ class ReleaseTests(unittest.TestCase):
         del args[-2:]  # drop --extra
         res = self.make(args)
         self.assertEqual(res.returncode, 0, res.stderr)
-        bundle = out / f"xlm-{VERSION}"
+        bundle = out / f"vyom-{VERSION}"
         self.assertEqual(self.verify(bundle).returncode, 0)
         # SHA256SUMS is accepted by the stock macOS checker too.
         chk = subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=bundle, env=self.env,
@@ -366,8 +366,8 @@ class ReleaseTests(unittest.TestCase):
     # ---------------- 2c. Revision 1: the signature covers the version ----------------
 
     def test_relabel_attack(self) -> None:
-        # Rook's attack: copy the signed 0.1.0 bundle to xlm-2.0.0 and edit release.json to say 2.0.0.
-        b = self.copy_bundle("xlm-2.0.0")
+        # Rook's attack: copy the signed 0.1.0 bundle to vyom-2.0.0 and edit release.json to say 2.0.0.
+        b = self.copy_bundle("vyom-2.0.0")
         meta = json.loads((b / "release.json").read_text())
         meta["version"] = "2.0.0"
         (b / "release.json").write_text(json.dumps(meta, indent=2) + "\n")
@@ -413,21 +413,21 @@ class ReleaseTests(unittest.TestCase):
 
     def test_renamed_dir(self) -> None:
         # Directory renamed, release.json untouched: the signed version no longer matches the name.
-        for dirname in ("xlm-2.0.0", "xlm-0.1.0-final", "0.1.0"):
+        for dirname in ("vyom-2.0.0", "vyom-0.1.0-final", "0.1.0"):
             with self.subTest(dirname=dirname):
                 res = self.verify(self.copy_bundle(dirname))
                 self.assert_fail(res, f"bundle directory name '{dirname}' does not match the signed version "
-                                      f"{VERSION} (expected 'xlm-{VERSION}')")
+                                      f"{VERSION} (expected 'vyom-{VERSION}')")
                 self.assertNotIn("version:", res.stdout)
         with self.subTest(case="symlink_named_as_other_version"):
             link = self.fresh_out()
             link.mkdir()
-            (link / "xlm-2.0.0").symlink_to(self.bundle, target_is_directory=True)
-            self.assert_fail(self.verify(link / "xlm-2.0.0"), "bundle directory name 'xlm-2.0.0' does not match")
+            (link / "vyom-2.0.0").symlink_to(self.bundle, target_is_directory=True)
+            self.assert_fail(self.verify(link / "vyom-2.0.0"), "bundle directory name 'vyom-2.0.0' does not match")
         with self.subTest(case="symlink_to_misnamed_dir"):
             real = self.copy_bundle("renamed")
-            (real.parent / f"xlm-{VERSION}").symlink_to(real, target_is_directory=True)
-            self.assert_fail(self.verify(real.parent / f"xlm-{VERSION}"),
+            (real.parent / f"vyom-{VERSION}").symlink_to(real, target_is_directory=True)
+            self.assert_fail(self.verify(real.parent / f"vyom-{VERSION}"),
                              "bundle directory (symlinks resolved) name 'renamed' does not match")
 
     def test_meta_dropped_from_sums_and_resigned(self) -> None:

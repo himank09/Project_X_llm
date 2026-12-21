@@ -5,7 +5,7 @@
 Fails closed (exit 1) on: a bad signature, a malformed or empty SHA256SUMS, a path in SHA256SUMS containing `/` or
 `..`, a duplicate entry, `release.json` not listed in SHA256SUMS, a listed file that is missing or not a regular file, a
 hash mismatch, an unlisted extra file in the bundle directory, a `release.json` that isn't JSON or has no valid
-`version`, a bundle directory not named exactly `xlm-<version>`, or a version other than `--expect-version`.
+`version`, a bundle directory not named exactly `vyom-<version>`, or a version other than `--expect-version`.
 Exit 0 only when every check passes; the signed version is then printed as `version: <v>`.
 """
 
@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-NAMESPACE = "xlm-release"
+NAMESPACE = "vyom-release"
 SUMS_NAME = "SHA256SUMS"
 SIG_NAME = "SHA256SUMS.sig"
 META_NAME = "release.json"
@@ -105,7 +105,7 @@ def check_meta(meta_bytes: bytes, bundle: Path, expect_version: str | None,
     version = meta["version"]
     if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
         raise VerifyError(f"{META_NAME} version {version!r} is not MAJOR.MINOR.PATCH")
-    expected_dir = f"xlm-{version}"
+    expected_dir = f"vyom-{version}"
     # The name as given (abspath handles "." and a trailing slash without following symlinks) and the real name.
     for label, name in (("bundle directory", Path(os.path.abspath(bundle)).name),
                         ("bundle directory (symlinks resolved)", bundle.resolve().name)):
@@ -217,7 +217,7 @@ def verify(bundle: Path, allowed_signers: str, identity: str, expect_version: st
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m release.verify_release", description=__doc__.splitlines()[0])
-    ap.add_argument("bundle", help="Bundle directory (xlm-<version>/)")
+    ap.add_argument("bundle", help="Bundle directory (vyom-<version>/)")
     ap.add_argument("--allowed-signers", required=True, help="ssh-keygen allowed_signers file")
     ap.add_argument("--identity", required=True, help="Signer identity in the allowed_signers file")
     ap.add_argument("--expect-version", help="Fail unless the signed version is exactly this (recommended)")

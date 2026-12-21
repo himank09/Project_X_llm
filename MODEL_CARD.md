@@ -66,16 +66,40 @@ error grows as training produces outlier weights. q4 ships only if it meets the 
 *Filled at release* from the C9 reports. Empty answers are counted as misses and also reported separately as
 unscoreable, so a score of zero can't be mistaken for a measurement. Before any score is published, the evaluation
 prompt format and its newline stop rule are checked against the trained model, since a format that ends answers at a
-first newline can score a working model at zero. The reports will include:
-- **Per-subject scores on the sealed reporting split, for questions graded automatically** (exact answers, numbers
-  with units, and multiple choice).
-- **Rubric-graded questions, scored only where a mechanical judge can decide every criterion.** Most rubric criteria
-  are prose judgments no mechanical check can settle. On the reporting split, the judge can score only 4 of its 27
-  rubric questions (design 1 of 10, coding 2 of 7, text 1 of 10), so **no design score is published**, and no rubric
-  score is presented as a subject score. The rest are read, with examples shown, but not scored. No judged score is published until the judge has been checked against
-  hand-graded answers from the trained model.
-- Refusal and over-refusal rates on the held-out safety prompts, and examples of failures. The eval questions themselves are not published (D28).
-`eval/FROZEN.json` pins their SHA-256 hashes, so the bank can be shown unchanged.
+first newline can score a working model at zero.
+
+**What the sealed reporting split can and can't measure (80 questions):**
+
+| Subject | Questions | Graded automatically | Rubric-graded | Rubric questions the judge can score |
+|---|---:|---:|---:|---:|
+| Math | 20 | 20 | 0 | n/a |
+| Physics | 15 | 15 | 0 | n/a |
+| Coding | 15 | 8 | 7 | 2 of 7 |
+| Text | 20 | 10 | 10 | 1 of 10 |
+| Design (SVG, matplotlib, Mermaid) | 10 | 0 | 10 | 1 of 10 |
+| **Total** | **80** | **53** | **27** | **4 of 27** |
+
+The reports will include:
+- **Scores for math and physics,** which are graded automatically in full (exact answers, numbers with units, and
+  multiple choice).
+- **Scores for the automatically graded part of coding and text,** each stated with its fraction (8 of 15 coding
+  questions, 10 of 20 text questions), because neither is a full subject score.
+- **No design score.** Every design question is rubric-graded, and most rubric criteria are prose judgments no
+  mechanical check can settle. The judge can score only 1 of the 10 design questions, and a score over one question
+  can only read 0% or 100%. The design outputs are shown to be read instead.
+- **No judged rubric score until the judge is validated** against hand-graded answers from the trained model. Until
+  then, all 27 rubric questions are read, with examples shown, but not scored.
+- Refusal and over-refusal rates on the held-out safety prompts, and examples of failures.
+
+**Two scoring quirks lower the scores for reasons that aren't about ability.** The scoring is frozen with the
+questions, so they're disclosed rather than changed:
+- **Exact-answer questions are strict about punctuation,** so a correct answer with a harmless punctuation difference
+  is marked wrong.
+- **Physics answers need their unit,** so a correct number written without its unit is marked wrong.
+
+The release reports count how many answers failed only because of each quirk, so readers can see what they cost.
+
+The eval questions themselves are not published (D28). `eval/FROZEN.json` pins their SHA-256 hashes, so the bank can be shown unchanged.
 
 ## Training data
 

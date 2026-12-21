@@ -61,3 +61,14 @@ All design decisions made while implementing `contracts/A1_c8_authored.md` are l
 ## A1-D14: Automated grammar enforcement across all 6 files
 - **Context:** Delivery 1 had template slips including `"a"` before vowel sounds (`"A oak panel"`, `"a aluminum"`, `"a electron"`, `"a alpha"`, `"a unstable"`, `"a electric"`, `"a IoT"`, `"a order"`, `"a online"`) and doubled-verb/gerund collisions (`"Explain explaining"`, `"explain writing"`).
 - **Decision:** Add phonetic indefinite-article helpers (`_indef`) to `physics_numeric.py` and `design_mermaid.py`, refactor refusal and look-alike framing templates to use clean infinitive/noun-phrase slots with zero verb-gerund collisions, and enforce an automated prose grammar audit in `tools/check.py` flagging `"a"` before vowel sounds, `"an"` before consonant sounds, doubled words, and doubled verbs across all 6 files (exiting non-zero on any flag).
+
+## A2
+
+- **Built by Rook, not Antigravity.** Both agent attempts produced no files (see REPORT_A2.md).
+- **Failed calls are `"train": false`** (Himank's choice): the model learns the recovery, not the malformed call.
+- **The contract's 60% prompt-overlap rule was dropped.** Rows are generated from 20 problem templates with random
+  values, so same-template prompts share their wording by design. Duplicate prompts are refused instead.
+- **The notation unit error puts the answer's unit after the expression** (`... /0.018 Pa`), never on an input,
+  so no row pairs a unit with the wrong quantity.
+- **No-tool rows are physical or mathematical facts, not shortcuts:** vertical lines, total internal reflection,
+  and negative discriminants. The assistant never answers a computable question without the tool.

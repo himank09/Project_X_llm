@@ -1,6 +1,7 @@
 # Contract A2: calculator error-recovery examples (D40)
 
-Owner: Antigravity agent. Reviewer: Rook. Status: started 2026-12-21.
+Owner: Antigravity agent, then Rook. Status: done 2026-12-21, built by Rook after two Antigravity runs produced
+nothing (REPORT_A2.md). The prompt-overlap rule (3) was replaced by a no-duplicate-prompts check; see DECISIONS.md A2.
 
 ## Why
 In the fine-tuning data, 0 of 26,846 calculator calls return an error, so the model has never seen what to do when

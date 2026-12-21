@@ -58,11 +58,29 @@ def cross_check(data):
         fail("no chunk table found in PROJECT_NOTES.md")
     if chunks - refs:
         fail(f"chunks in PROJECT_NOTES.md with no progress entry: {sorted(chunks - refs, key=lambda c: int(c[1:]))}")
-    for sid, row in re.findall(r"^\| (S1-[A-H]) \|([^\n]*)", sec, re.M):
+    # Read the status out of the Action column only. Matching "**Done" anywhere in
+    # the row let a done-marker sitting in the Gate column stand in for a status,
+    # which is how S1-G read as done while section 7 still said "To do".
+    s1_rows = re.findall(r"^\|\s*(S1-[A-H])\s*\|(.*)$", sec, re.M)
+    if len(s1_rows) != 8:
+        fail(f"SECURITY.md: found {len(s1_rows)} S1 rows, expected 8 (S1-A..S1-H). Each must keep its "
+             "id in the first column of the status table (`| S1-C | Checkpoint hashing, verified on "
+             "resume | Done |`); a reformat that bolds or pads the id makes this cross-check -- the one "
+             "guard against 'the docs say done but it isn't' -- silently check nothing. It happened once, "
+             "when the file was rewritten as plain language. Do not weaken this check to make it pass.")
+    for sid, rest in s1_rows:
         mine = [i for i in items if sid in i.get("refs", [])]
         if not mine:
             fail(f"{sid} in SECURITY.md has no progress entry")
-        doc_done = "**Done" in row
+        cells = [c.strip() for c in rest.split("|") if c.strip()]
+        if len(cells) < 2:
+            fail(f"{sid} in SECURITY.md has {len(cells)} cells after the id, expected Control and Status")
+        # Status is its own column (| ID | Control | Status |), and the test anchors at
+        # the START of it. A substring test is what went wrong before: S1-H reads
+        # "Tooling and card done; first release waits for the trained model", which
+        # contains "done" and is emphatically not done.
+        status = cells[1].lstrip("*").strip()
+        doc_done = status.lower().startswith("done")
         all_done = all(i["status"] == "done" for i in mine)
         if doc_done != all_done:
             fail(f"{sid}: SECURITY.md says {'done' if doc_done else 'not done'}, progress.json says "

@@ -118,7 +118,11 @@ class TestCoverageAndAgreement(unittest.TestCase):
 class TestAgainstTheRealBank(unittest.TestCase):
     BANK = ROOT / "eval" / "bank.jsonl"
 
-    @unittest.skipUnless(BANK.exists(), "eval/bank.jsonl is not in this tree")
+    @unittest.skipUnless(BANK.exists(), "eval/bank.jsonl is not in this tree, so the coverage figures the "
+                                        "model card quotes (design 5/20, coding 4/14, text 1/20 bank-wide; "
+                                        "4 of 27 sealed) are NOT verified by this run -- the bank is "
+                                        "deliberately unpublished, so run this locally after any change "
+                                        "to the bank or the judge")
     def test_6_measured_coverage_matches_what_the_docs_claim(self):
         items = [json.loads(l) for l in self.BANK.read_text(encoding="utf-8").split("\n") if l.strip()]
         cov = coverage(items)

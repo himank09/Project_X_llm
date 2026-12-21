@@ -76,6 +76,10 @@ jobs:
             sandbox/test_sandbox.py
             release/test_release.py
             release/test_post_train_report.py
+            # The judge's logic is tested here, but its coverage figures (quoted in MODEL_CARD.md) are checked only
+            # where eval/bank.jsonl exists, which is never in CI: test_6 skips here. Run it locally after any change
+            # to the bank or the judge.
+            evaluate/test_rubric_judge.py
           )
           failed=0
           for t in "${suites[@]}"; do

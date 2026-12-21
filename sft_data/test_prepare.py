@@ -181,9 +181,15 @@ class TestEndToEnd(unittest.TestCase):
         (raw / "MANIFEST.json").write_text(json.dumps({
             "sources": {"fixture": {"revision": "test", "license": "n/a"}}}) + "\n")
 
-        for name, kind in (("physics.jsonl", "normal"), ("design.jsonl", "normal"),
-                           ("refusals.jsonl", "refusal"), ("lookalikes.jsonl", "lookalike")):
-            rows = [{"id": f"{kind}-{i}", "kind": kind, "source": "authored",
+        # Derived from prepare.AUTHORED, not hardcoded: adding an authored file to
+        # the mix would otherwise break this fixture, since prepare.py raises on a
+        # name it cannot find. Anything not named here is a plain "normal" set.
+        _KINDS = {"refusals.jsonl": "refusal", "lookalikes.jsonl": "lookalike"}
+        for name, kind in ((n, _KINDS.get(n, "normal")) for n in prepare.AUTHORED):
+            # Key the id on the file, not the kind: physics and design are both
+            # kind "normal", so keying on kind gave both the same 30 ids.
+            stem = name.split(".")[0]
+            rows = [{"id": f"{stem}-{i}", "kind": kind, "source": "authored",
                      "messages": [{"role": "user", "content": f"{kind} prompt {i}"},
                                   {"role": "assistant", "content": f"{kind} reply {i}"}]}
                     for i in range(30)]

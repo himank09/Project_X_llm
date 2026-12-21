@@ -92,8 +92,10 @@ def parse_sums(sums: bytes) -> list[tuple[str, str]]:
     return entries
 
 
-def check_meta(meta_bytes: bytes, bundle: Path, expect_version: str | None) -> str:
-    """Parse the hash-verified release.json bytes and bind its version to the directory name. Returns the version."""
+def check_meta(meta_bytes: bytes, bundle: Path, expect_version: str | None,
+               entries: list[tuple[str, str]]) -> str:
+    """Parse the hash-verified release.json bytes, bind its version to the directory name, and check that its
+    files[] matches the SHA256SUMS entries and the files on disk. Returns the version."""
     try:
         meta = json.loads(meta_bytes.decode("utf-8"))
     except ValueError as e:  # JSONDecodeError and UnicodeDecodeError are both ValueError
@@ -113,7 +115,35 @@ def check_meta(meta_bytes: bytes, bundle: Path, expect_version: str | None) -> s
             )
     if expect_version is not None and version != expect_version:
         raise VerifyError(f"version mismatch: bundle is signed as {version}, --expect-version is {expect_version!r}")
+    check_meta_files(meta, bundle, entries)
     return version
+
+
+def check_meta_files(meta: dict, bundle: Path, entries: list[tuple[str, str]]) -> None:
+    """release.json's files[] is what users copy into `xlm --sha256` and what mirrors republish, so it must describe
+    exactly the verified files: same names as SHA256SUMS (minus release.json itself), same digests, real sizes."""
+    files = meta.get("files")
+    if not isinstance(files, list):
+        raise VerifyError(f'{META_NAME} has no "files" list')
+    expected = {name: digest for name, digest in entries if name != META_NAME}
+    seen: set[str] = set()
+    for i, f in enumerate(files):
+        if not isinstance(f, dict) or set(f) != {"name", "size", "sha256"}:
+            raise VerifyError(f"{META_NAME} files[{i}] must have exactly name, size, and sha256")
+        name, size, digest = f["name"], f["size"], f["sha256"]
+        if not isinstance(name, str) or name not in expected:
+            raise VerifyError(f"{META_NAME} files[{i}] names {name!r}, which is not a verified file in {SUMS_NAME}")
+        if name in seen:
+            raise VerifyError(f"{META_NAME} lists {name!r} twice")
+        seen.add(name)
+        if digest != expected[name]:
+            raise VerifyError(f"{META_NAME} gives {name} sha256 {digest!r}, but {SUMS_NAME} verified {expected[name]}")
+        actual_size = os.lstat(bundle / name).st_size
+        if type(size) is not int or size != actual_size:
+            raise VerifyError(f"{META_NAME} gives {name} size {size!r}, but the file is {actual_size} bytes")
+    missing = sorted(set(expected) - seen)
+    if missing:
+        raise VerifyError(f"{META_NAME} files[] omits verified file(s): {', '.join(missing)}")
 
 
 def verify(bundle: Path, allowed_signers: str, identity: str, expect_version: str | None = None) -> int:
@@ -179,7 +209,7 @@ def verify(bundle: Path, allowed_signers: str, identity: str, expect_version: st
         return 1
     if meta_bytes is None:  # unreachable: release.json is listed and every hash matched; fail closed regardless
         raise VerifyError(f"internal error: {META_NAME} bytes were not captured")
-    version = check_meta(meta_bytes, bundle, expect_version)
+    version = check_meta(meta_bytes, bundle, expect_version, entries)
     print(f"version: {version}")
     print(f"PASSED: signature valid, {len(entries)} files match {SUMS_NAME}, version {version}")
     return 0

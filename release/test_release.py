@@ -378,6 +378,39 @@ class ReleaseTests(unittest.TestCase):
                 self.assertNotIn("version:", res.stdout)
                 self.assertNotIn("PASSED", res.stdout)
 
+    def test_files_list_must_match_verified_bytes(self) -> None:
+        # Review attack: rewrite files[] (signed, but never compared with the bytes), regenerate SHA256SUMS, re-sign.
+        # files[] is what users paste into `xlm --sha256`, so every way it can disagree with the bundle must fail.
+        base = json.loads((self.bundle / "release.json").read_text())
+        first = base["files"][0]["name"]
+
+        def mutate(fn):
+            m = json.loads(json.dumps(base))
+            fn(m)
+            return m
+
+        cases = {
+            "all_zero_hashes": (mutate(lambda m: [f.update(sha256="0" * 64, size=1) for f in m["files"]]),
+                                f"gives {first} sha256"),
+            "wrong_size": (mutate(lambda m: m["files"][0].update(size=m["files"][0]["size"] + 1)),
+                           f"gives {first} size"),
+            "bool_size": (mutate(lambda m: m["files"][0].update(size=True)), f"gives {first} size"),
+            "omitted_file": (mutate(lambda m: m["files"].pop()), "omits verified file"),
+            "duplicate": (mutate(lambda m: m["files"].append(dict(m["files"][0]))), "twice"),
+            "unknown_name": (mutate(lambda m: m["files"][0].update(name="other.xlm")), "not a verified file"),
+            "lists_itself": (mutate(lambda m: m["files"].append(
+                {"name": "release.json", "size": 1, "sha256": "0" * 64})), "not a verified file"),
+            "extra_key": (mutate(lambda m: m["files"][0].update(url="https://x")), "exactly name, size, and sha256"),
+            "no_files": (mutate(lambda m: m.pop("files")), 'has no "files" list'),
+        }
+        for label, (meta, message) in cases.items():
+            with self.subTest(case=label):
+                b = self.copy_bundle()
+                self.replace_meta_and_resign(b, (json.dumps(meta, indent=2) + "\n").encode())
+                res = self.verify(b, None, IDENTITY, "--expect-version", VERSION)
+                self.assert_fail(res, message)
+                self.assertNotIn("PASSED", res.stdout)
+
     def test_renamed_dir(self) -> None:
         # Directory renamed, release.json untouched: the signed version no longer matches the name.
         for dirname in ("xlm-2.0.0", "xlm-0.1.0-final", "0.1.0"):

@@ -40,14 +40,31 @@ Both commands must succeed. Then open `release.json` and check that its `"versio
 matches the folder name; on this route, nothing checks that for you. This route also doesn't flag extra files that
 aren't listed in `SHA256SUMS`, so ignore any such files.
 
-## Running the model with a pinned hash
+## Running the model
 
-`make_release` prints the `.xlm` SHA-256, and it's also the `.xlm` line in `SHA256SUMS`. Pass it to the runtime so the
-runtime refuses a file that changed after you verified it:
+The bundle holds the model and its vocabulary, not the program that runs them. Build the runtime from this repository
+first; it has no dependencies beyond a C compiler:
 
 ```sh
-runtime/xlm xlm-<version>/<model>.xlm --sha256 <64-hex hash> --vocab xlm-<version>/<model>.vocab --text "..." --steps 64
+make -C runtime xlm             # macOS and Linux
+runtime\build_windows.bat       # Windows (clang-cl)
 ```
+
+Then run it, passing the model's SHA-256 so the runtime refuses a file that changed after you verified it. Take the
+file names and the hash from the bundle's `release.json` (`files[]`), or from `SHA256SUMS`; the verifier has checked
+that both agree with the files. The vocabulary is `tokenizer.vocab`:
+
+```sh
+runtime/xlm xlm-<version>/<model>.xlm --sha256 <64-hex hash> --vocab xlm-<version>/tokenizer.vocab \
+    --chat "What is Newton's second law?" --steps 512 --stop-eos --calc
+```
+
+Keep all three of `--chat`, `--stop-eos`, and `--calc`:
+- `--chat` wraps your question in the format the model was fine-tuned on. Without it, the model just continues your
+  text.
+- `--stop-eos` ends the answer when the model says it's done. Without it, generation runs for exactly `--steps` tokens.
+- `--calc` turns on the calculator the model uses for arithmetic. Without it, numeric answers are much less reliable
+  (see the model card).
 
 ## Building a release (maintainers)
 

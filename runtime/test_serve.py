@@ -788,7 +788,17 @@ class TestServeContractW8(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls.tmpdir_obj.cleanup()
+        # Chrome's helper processes can keep writing into chrome_profile/ for a moment after the
+        # browser itself exits, so removal can race them ("Directory not empty"). Retry briefly; if the
+        # temp dir still won't go, warn loudly rather than fail a run whose tests all passed.
+        for attempt in range(10):
+            try:
+                cls.tmpdir_obj.cleanup()
+                return
+            except OSError as exc:
+                last = exc
+                time.sleep(0.5)
+        print(f"WARNING: could not remove test temp dir {cls.tmpdir} after 10 tries: {last}", file=sys.stderr)
 
     def _asan_env(self) -> dict[str, str]:
         env = dict(os.environ)

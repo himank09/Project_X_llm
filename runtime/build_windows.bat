@@ -43,20 +43,22 @@ if not defined CLANG_CL (
 
 set "COMMON_FLAGS=/nologo -m64 /std:c11 /W4 /WX /MT /D_CRT_SECURE_NO_WARNINGS"
 
+set "WIN_LIBS=kernel32.lib ws2_32.lib bcrypt.lib shell32.lib advapi32.lib"
+
 echo Building xlm.exe (portable scalar)...
-"%CLANG_CL%" %COMMON_FLAGS% /O2 /DXLM_NO_SIMD /Fe:xlm.exe /Fo:xlm.obj xlm.c /link kernel32.lib
+"%CLANG_CL%" %COMMON_FLAGS% /O2 /DXLM_NO_SIMD /Fe:xlm.exe xlm.c serve.c /link %WIN_LIBS%
 if errorlevel 1 goto :fail
 
 echo Building xlm_avx2.exe (x86-64 AVX2+FMA)...
-"%CLANG_CL%" %COMMON_FLAGS% /O2 /arch:AVX2 /clang:-mfma /Fe:xlm_avx2.exe /Fo:xlm_avx2.obj xlm.c /link kernel32.lib
+"%CLANG_CL%" %COMMON_FLAGS% /O2 /arch:AVX2 /clang:-mfma /Fe:xlm_avx2.exe xlm.c serve.c /link %WIN_LIBS%
 if errorlevel 1 goto :fail
 
 echo Building xlm_st.exe (single-threaded portable scalar)...
-"%CLANG_CL%" %COMMON_FLAGS% /O2 /DXLM_NO_SIMD /DXLM_NO_THREADS /Fe:xlm_st.exe /Fo:xlm_st.obj xlm.c /link kernel32.lib
+"%CLANG_CL%" %COMMON_FLAGS% /O2 /DXLM_NO_SIMD /DXLM_NO_THREADS /Fe:xlm_st.exe xlm.c serve.c /link %WIN_LIBS%
 if errorlevel 1 goto :fail
 
 echo Building xlm_asan.exe (AddressSanitizer)...
-"%CLANG_CL%" %COMMON_FLAGS% /O1 /Zi /clang:-fno-omit-frame-pointer -fsanitize=address /Fe:xlm_asan.exe /Fo:xlm_asan.obj xlm.c /link kernel32.lib
+"%CLANG_CL%" %COMMON_FLAGS% /O1 /Zi /clang:-fno-omit-frame-pointer -fsanitize=address /Fe:xlm_asan.exe xlm.c serve.c /link %WIN_LIBS%
 if errorlevel 1 goto :fail
 
 rem Copy the ASan dynamic runtime DLL next to xlm_asan.exe so it runs without PATH tweaks.
@@ -84,7 +86,7 @@ if not defined ASAN_DLL_COPIED (
     echo warning: clang_rt.asan_dynamic DLL not copied; ensure it is on PATH if xlm_asan.exe requires it. 1>&2
 )
 
-del /Q xlm.obj xlm_avx2.obj xlm_st.obj xlm_asan.obj 2>nul
+del /Q xlm.obj serve.obj xlm_avx2.obj xlm_st.obj xlm_asan.obj 2>nul
 echo Build succeeded: xlm.exe, xlm_avx2.exe, xlm_st.exe, xlm_asan.exe
 popd
 exit /b 0

@@ -1,8 +1,8 @@
 # Project X progress
 
-Generated 2026-12-21 14:24 IST by `tools/progress.py` from `progress.json`.
+Generated 2026-12-22 22:36 IST by `tools/progress.py` from `progress.json`.
 
-**Overall: 84% done (37 of 44 deliverables), 16% left.**
+**Overall: 84% done (39 of 46 deliverables), 16% left.**
 
 | Area | Done | Left | Count |
 |---|---|---|---|
@@ -10,10 +10,10 @@ Generated 2026-12-21 14:24 IST by `tools/progress.py` from `progress.json`.
 | Model and training | 85% | 15% | 6 of 7 |
 | Instruction tuning | 83% | 17% | 5 of 6 |
 | Evaluation | 66% | 34% | 4 of 6 |
-| Runtime | 87% | 13% | 7 of 8 |
+| Runtime | 90% | 10% | 9 of 10 |
 | Security | 81% | 19% | 9 of 11 |
 
-**Gates passed: 3 of 6** (G1 passed, G2 passed, G3 passed, G4 waiting, G5 waiting, G6 waiting)
+**Gates passed: 4 of 6** (G1 passed, G2 passed, G3 passed, G4 waiting, G5 waiting, G6 passed)
 
 **Known time ahead** (measured estimates, lower bounds):
 
@@ -59,7 +59,7 @@ _Method: Each tile counts concrete deliverables: done means finished and verifie
 - [x] Eval bank edits finished and frozen; C1 decontamination rerun against it (D19)
 - [x] Refusal and over-refusal measurement (D12)
 
-## Runtime (87%)
+## Runtime (90%)
 
 - [x] C inference runtime (loader, KV cache, sampler, f32, int8)
 - [x] int4 runtime path (contract W3)
@@ -69,6 +69,8 @@ _Method: Each tile counts concrete deliverables: done means finished and verifie
 - [x] Windows build of the runtime (D20) (Antigravity (W5), accepted by the other session on macOS 23:32)
 - [x] Runtime tested on real Intel/AMD hardware, Windows and Linux (D20) (Blocked: needs the GitHub repo (D25) and Himank's OK to push)
 - [x] Calculator in the C runtime at exact parity with calc/vectors.jsonl (D23)
+- [x] Student app: local browser chat, SVG and Mermaid drawn (W8, D48-D50)
+- [x] Student app attacked by Rook; hosting controls pass gate G6
 
 ## Security (81%)
 

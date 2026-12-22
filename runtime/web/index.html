@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vyom</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-name">Vyom</span>
+        <span class="brand-tag">Local study assistant</span>
+      </div>
+      <div class="topbar-actions">
+        <div class="theme-group" role="group" aria-label="Color theme">
+          <button type="button" class="pill-btn" data-theme-choice="light" aria-pressed="false">Light</button>
+          <button type="button" class="pill-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+          <button type="button" class="pill-btn" data-theme-choice="high-contrast" aria-pressed="false">High contrast</button>
+        </div>
+        <button type="button" id="new-chat-btn" class="action-btn">New chat</button>
+      </div>
+    </header>
+
+    <div id="memory-banner" class="notice-banner notice-info hidden" role="status" aria-live="polite">
+      <span class="notice-text">Earlier messages are no longer in Vyom's memory</span>
+      <span class="info-wrap">
+        <button type="button" class="info-btn" aria-label="About Vyom's memory limit" aria-expanded="false">ⓘ</button>
+        <span class="info-tip" role="tooltip">Vyom holds up to 1,024 tokens at once. When a conversation grows longer, the oldest exchanges are dropped so your newest question fits.</span>
+      </span>
+    </div>
+
+    <div id="error-banner" class="notice-banner notice-error hidden" role="alert">
+      <span id="error-text" class="notice-text"></span>
+    </div>
+
+    <main id="chat-log" class="chat-log" aria-live="polite" aria-label="Conversation">
+      <section id="empty-state" class="empty-state">
+        <h1 class="empty-title">Ask Vyom anything</h1>
+        <p class="empty-subtitle">Runs locally on your device. Diagrams draw as safe images, and calculations are checked by the built-in calculator.</p>
+      </section>
+    </main>
+
+    <footer class="composer-wrap">
+      <form id="composer-form" class="composer" novalidate>
+        <label for="prompt-input" class="sr-only">Message Vyom</label>
+        <textarea
+          id="prompt-input"
+          class="prompt-input"
+          rows="1"
+          placeholder="Ask a question..."
+          autocomplete="off"
+          spellcheck="true"
+        ></textarea>
+        <div class="composer-buttons">
+          <button type="button" id="stop-btn" class="stop-btn hidden">Stop</button>
+          <button type="submit" id="send-btn" class="send-btn">Send</button>
+        </div>
+      </form>
+      <div class="composer-meta">
+        <span id="status-line" class="status-line" role="status" aria-live="polite"></span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

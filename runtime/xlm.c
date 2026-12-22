@@ -28,6 +28,7 @@
 #include "bpe_encode.h"
 #include "simd_kernels.h"
 #include "calc.h"
+#include "serve.h"
 
 #define XLM_HEADER_SIZE 256U
 #define XLM_ALIGN_BYTES 64U
@@ -1974,7 +1975,7 @@ static bool gen_push_many(
  *       Otherwise the result is "error".
  *   - Return encode(result, allow_special=False) + [end_calc_id].
  */
-static bool calc_tool_output(
+static bool calc_tool_output_ex(
     const Vocab *vocab,
     uint32_t calc_id,
     uint32_t result_id,
@@ -1982,10 +1983,16 @@ static bool calc_tool_output(
     const uint32_t *gen_ids,
     size_t n_gen,
     uint32_t **out_ids,
-    size_t *out_len
+    size_t *out_len,
+    char *out_expr,
+    size_t expr_sz,
+    char *out_res,
+    size_t res_sz
 ) {
     *out_ids = NULL;
     *out_len = 0U;
+    if (out_expr && expr_sz > 0U) out_expr[0] = '\0';
+    if (out_res && res_sz > 0U) out_res[0] = '\0';
 
     if (!vocab || !vocab->loaded || !vocab->has_merges || vocab->vocab_size < 256U) {
         return false;
@@ -2020,7 +2027,7 @@ static bool calc_tool_output(
     if (!found_open) {
         snprintf(res_buf, sizeof(res_buf), "error");
     } else {
-        char expr_buf[CALC_MAX_LEN];
+        char expr_buf[CALC_MAX_LEN + 1U];
         size_t expr_len = 0U;
         bool expr_valid = true;
         for (size_t i = open_k + 1U; i + 1U < n_gen; i++) {
@@ -2044,11 +2051,21 @@ static bool calc_tool_output(
                 break;
             }
         }
+        expr_buf[expr_len] = '\0';
+        if (out_expr && expr_sz > 0U && expr_valid) {
+            size_t copy_n = (expr_len < expr_sz - 1U) ? expr_len : (expr_sz - 1U);
+            memcpy(out_expr, expr_buf, copy_n);
+            out_expr[copy_n] = '\0';
+        }
         if (!expr_valid) {
             snprintf(res_buf, sizeof(res_buf), "error");
         } else {
             calc_eval_len(expr_buf, expr_len, res_buf, sizeof(res_buf));
         }
+    }
+
+    if (out_res && res_sz > 0U) {
+        snprintf(out_res, res_sz, "%s", res_buf);
     }
 
     size_t res_len = strlen(res_buf);
@@ -2079,6 +2096,22 @@ static bool calc_tool_output(
     *out_ids = out;
     *out_len = total;
     return true;
+}
+
+static bool calc_tool_output(
+    const Vocab *vocab,
+    uint32_t calc_id,
+    uint32_t result_id,
+    uint32_t end_calc_id,
+    const uint32_t *gen_ids,
+    size_t n_gen,
+    uint32_t **out_ids,
+    size_t *out_len
+) {
+    return calc_tool_output_ex(
+        vocab, calc_id, result_id, end_calc_id, gen_ids, n_gen,
+        out_ids, out_len, NULL, 0U, NULL, 0U
+    );
 }
 
 static int run_calc_eval_mode(const char *expr_str) {
@@ -2212,12 +2245,344 @@ static int cmp_double_asc(const void *a, const void *b) {
     return (da > db) - (da < db);
 }
 
+typedef struct {
+    const Model *model;
+    const Vocab *vocab;
+    RunState *state;
+    ThreadPool *pool;
+    ProbIndex *scratch_pi;
+    double *scratch_probs;
+    uint32_t calc_id;
+    uint32_t result_id;
+    uint32_t end_calc_id;
+} XlmServeHost;
+
+static bool serve_host_encode_utf8(
+    void *ctx,
+    const uint8_t *utf8,
+    size_t len,
+    uint32_t **out_ids,
+    size_t *out_len,
+    bool *out_bad_utf8
+) {
+    XlmServeHost *h = (XlmServeHost *)ctx;
+    return bpe_encode_utf8(h->vocab, NULL, utf8, len, 0U, NULL, out_bad_utf8, out_ids, out_len);
+}
+
+static bool serve_host_has_non_ws_utf8(const uint8_t *utf8, size_t len) {
+    uint32_t *cps = NULL;
+    uint8_t *cls = NULL;
+    size_t *bstarts = NULL;
+    size_t n = 0U;
+    if (!decode_strict_utf8_to_cps(utf8, len, &cps, &cls, &bstarts, &n)) {
+        return false;
+    }
+    bool found = false;
+    for (size_t i = 0U; i < n; i++) {
+        if (cls[i] != XLM_UCLS_HSPACE && cls[i] != XLM_UCLS_NEWLINE) {
+            found = true;
+            break;
+        }
+    }
+    free(cps);
+    free(cls);
+    free(bstarts);
+    return found;
+}
+
+static bool serve_host_token_bytes(
+    void *ctx,
+    uint32_t tok_id,
+    const uint8_t **out_ptr,
+    uint32_t *out_len
+) {
+    XlmServeHost *h = (XlmServeHost *)ctx;
+    if (!h->vocab || tok_id >= h->vocab->vocab_size) {
+        return false;
+    }
+    uint32_t s = h->vocab->offsets[tok_id];
+    uint32_t e = h->vocab->offsets[tok_id + 1U];
+    *out_ptr = h->vocab->pool + s;
+    *out_len = e - s;
+    return true;
+}
+
+static bool serve_host_calc_tool(
+    void *ctx,
+    const uint32_t *gen_ids,
+    size_t n_gen,
+    uint32_t **out_ids,
+    size_t *out_len,
+    char *out_expr,
+    size_t expr_sz,
+    char *out_res,
+    size_t res_sz
+) {
+    XlmServeHost *h = (XlmServeHost *)ctx;
+    return calc_tool_output_ex(
+        h->vocab, h->calc_id, h->result_id, h->end_calc_id,
+        gen_ids, n_gen, out_ids, out_len, out_expr, expr_sz, out_res, res_sz
+    );
+}
+
+static void serve_host_forward(void *ctx, uint32_t tok_id, uint32_t pos, bool compute_logits) {
+    XlmServeHost *h = (XlmServeHost *)ctx;
+    forward_token(h->model, h->state, h->pool, tok_id, pos, compute_logits);
+}
+
+static uint32_t serve_host_sample(void *ctx, float temp, float top_p, uint64_t *rng_state) {
+    XlmServeHost *h = (XlmServeHost *)ctx;
+    Rng rng = {.state = *rng_state};
+    uint32_t tok = sample_token(
+        h->state->logits, h->model->vocab_size, temp, top_p,
+        &rng, h->scratch_pi, h->scratch_probs
+    );
+    *rng_state = rng.state;
+    return tok;
+}
+
+static int run_serve_mode(
+    const char *model_path,
+    const char *vocab_path,
+    const char *sha256_str,
+    uint16_t port,
+    uint32_t max_new,
+    uint32_t n_threads,
+    bool has_threads,
+    float temp,
+    float top_p,
+    uint64_t seed,
+    bool open_browser
+) {
+    if (!model_path) {
+        fprintf(stderr, "error: --serve requires a model.xlm path\n");
+        return 1;
+    }
+    if (!vocab_path) {
+        fprintf(stderr, "error: --serve requires --vocab <path>\n");
+        return 1;
+    }
+    if (max_new == 0U || max_new > XLM_SERVE_MAX_NEW_LIMIT) {
+        fprintf(stderr, "error: --max-new must be in [1, %u]\n", XLM_SERVE_MAX_NEW_LIMIT);
+        return 1;
+    }
+
+    uint8_t expected_sha[32];
+    const uint8_t *expected_sha_ptr = NULL;
+    if (sha256_str) {
+        if (!parse_sha256_hex(sha256_str, expected_sha)) {
+            fprintf(stderr, "error: --sha256 value must be exactly 64 hexadecimal characters\n");
+            return 1;
+        }
+        expected_sha_ptr = expected_sha;
+    }
+
+#ifdef XLM_NO_THREADS
+    if (has_threads && n_threads > 1U) {
+        fprintf(stderr, "error: binary was built with XLM_NO_THREADS (only --threads 1 supported)\n");
+        return 1;
+    }
+    n_threads = 1U;
+#else
+    (void)has_threads;
+#endif
+
+    Model model;
+    if (!model_load(model_path, expected_sha_ptr, &model)) {
+        return 1;
+    }
+
+    uint32_t effective_ctx = (model.max_seq < XLM_SERVE_CONTEXT_CAP)
+        ? model.max_seq
+        : XLM_SERVE_CONTEXT_CAP;
+    if (max_new >= effective_ctx) {
+        fprintf(stderr, "error: --max-new %" PRIu32 " must be less than context limit %" PRIu32 "\n",
+                max_new, effective_ctx);
+        model_free(&model);
+        return 1;
+    }
+
+    Vocab vocab;
+    memset(&vocab, 0, sizeof(vocab));
+    if (!vocab_load_file(vocab_path, model.vocab_size, true, model.vocab_sha256, true, &vocab)) {
+        model_free(&model);
+        return 1;
+    }
+    if (!vocab.has_merges || vocab.vocab_size < 256U) {
+        fprintf(stderr, "error: --serve requires a .vocab v2 file containing BPE merges\n");
+        vocab_free(&vocab);
+        model_free(&model);
+        return 1;
+    }
+
+    uint32_t user_id = 0U, assistant_id = 0U, eos_id = 0U;
+    uint32_t calc_id = 0U, result_id = 0U, end_calc_id = 0U;
+    if (!lookup_special_or_fail(&vocab, vocab_path, "<|user|>", &user_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|assistant|>", &assistant_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|eos|>", &eos_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|calc|>", &calc_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|result|>", &result_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|end_calc|>", &end_calc_id)) {
+        vocab_free(&vocab);
+        model_free(&model);
+        return 1;
+    }
+
+    RunState state;
+    if (!runstate_init(&state, &model)) {
+        vocab_free(&vocab);
+        model_free(&model);
+        return 1;
+    }
+
+    ThreadPool pool;
+    if (!pool_init(&pool, n_threads)) {
+        fprintf(stderr, "error: failed to initialize thread pool (%u threads)\n", n_threads);
+        runstate_free(&state);
+        vocab_free(&vocab);
+        model_free(&model);
+        return 1;
+    }
+
+    ProbIndex *scratch_pi = NULL;
+    double *scratch_probs = NULL;
+    if (temp > 0.0f) {
+        scratch_probs = (double *)xcalloc_checked(model.vocab_size, sizeof(double));
+        if (top_p < 1.0f) {
+            scratch_pi = (ProbIndex *)xcalloc_checked(model.vocab_size, sizeof(ProbIndex));
+        }
+        if (!scratch_probs || (top_p < 1.0f && !scratch_pi)) {
+            fprintf(stderr, "error: out of memory allocating sampling buffers\n");
+            free(scratch_pi);
+            free(scratch_probs);
+            pool_destroy(&pool);
+            runstate_free(&state);
+            vocab_free(&vocab);
+            model_free(&model);
+            return 1;
+        }
+    }
+
+    XlmServeHost host = {
+        .model = &model,
+        .vocab = &vocab,
+        .state = &state,
+        .pool = &pool,
+        .scratch_pi = scratch_pi,
+        .scratch_probs = scratch_probs,
+        .calc_id = calc_id,
+        .result_id = result_id,
+        .end_calc_id = end_calc_id,
+    };
+
+    XlmServeConfig cfg = {
+        .port = port,
+        .max_new = max_new,
+        .max_seq = model.max_seq,
+        .temp = temp,
+        .top_p = top_p,
+        .seed = seed,
+        .open_browser = open_browser,
+        .user_id = user_id,
+        .assistant_id = assistant_id,
+        .eos_id = eos_id,
+        .calc_id = calc_id,
+        .result_id = result_id,
+        .end_calc_id = end_calc_id,
+        .calc_max_calls = XLM_CALC_MAX_CALLS,
+    };
+
+    XlmServeOps ops = {
+        .ctx = &host,
+        .encode_utf8 = serve_host_encode_utf8,
+        .has_non_ws_utf8 = serve_host_has_non_ws_utf8,
+        .calc_eval_fn = calc_eval_len,
+        .token_bytes = serve_host_token_bytes,
+        .calc_tool = serve_host_calc_tool,
+        .forward_fn = serve_host_forward,
+        .sample_fn = serve_host_sample,
+        .now_fn = now_sec,
+    };
+
+    int rc = xlm_serve_run(&cfg, &ops);
+
+    free(scratch_pi);
+    free(scratch_probs);
+    pool_destroy(&pool);
+    runstate_free(&state);
+    vocab_free(&vocab);
+    model_free(&model);
+    return rc;
+}
+
+static int run_serve_prompt_ids_mode(
+    const char *vocab_path,
+    const char *json_path,
+    uint32_t max_new,
+    uint32_t max_seq
+) {
+    if (!vocab_path || !json_path) {
+        fprintf(stderr, "error: --serve-prompt-ids requires --vocab <path> and a JSON file path\n");
+        return 1;
+    }
+    if (max_new == 0U || max_new > XLM_SERVE_MAX_NEW_LIMIT) {
+        fprintf(stderr, "error: --max-new must be in [1, %u]\n", XLM_SERVE_MAX_NEW_LIMIT);
+        return 1;
+    }
+
+    Vocab vocab;
+    memset(&vocab, 0, sizeof(vocab));
+    if (!vocab_load_file(vocab_path, 0U, false, NULL, false, &vocab)) {
+        return 1;
+    }
+    if (!vocab.has_merges || vocab.vocab_size < 256U) {
+        fprintf(stderr, "error: --serve-prompt-ids requires a .vocab v2 file\n");
+        vocab_free(&vocab);
+        return 1;
+    }
+
+    uint32_t user_id = 0U, assistant_id = 0U, eos_id = 0U;
+    uint32_t calc_id = 0U, result_id = 0U, end_calc_id = 0U;
+    if (!lookup_special_or_fail(&vocab, vocab_path, "<|user|>", &user_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|assistant|>", &assistant_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|eos|>", &eos_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|calc|>", &calc_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|result|>", &result_id) ||
+        !lookup_special_or_fail(&vocab, vocab_path, "<|end_calc|>", &end_calc_id)) {
+        vocab_free(&vocab);
+        return 1;
+    }
+
+    XlmServeHost host = {.vocab = &vocab};
+    XlmServeConfig cfg = {
+        .max_new = max_new,
+        .max_seq = max_seq,
+        .user_id = user_id,
+        .assistant_id = assistant_id,
+        .eos_id = eos_id,
+        .calc_id = calc_id,
+        .result_id = result_id,
+        .end_calc_id = end_calc_id,
+    };
+    XlmServeOps ops = {
+        .ctx = &host,
+        .encode_utf8 = serve_host_encode_utf8,
+        .has_non_ws_utf8 = serve_host_has_non_ws_utf8,
+        .calc_eval_fn = calc_eval_len,
+    };
+
+    int rc = xlm_serve_prompt_ids_cli(&cfg, &ops, json_path);
+    vocab_free(&vocab);
+    return rc;
+}
+
 static void print_usage(const char *prog) {
     fprintf(stderr,
             "Usage:\n"
             "  %s model.xlm (--ids 1,2,3 | --text \"...\" | --text-file path | --chat \"...\") --steps N "
             "[--stop-eos] [--calc] [--sha256 <64hex>] [--vocab path] [--temp T --top-p P --seed S] "
             "[--dump-logits path] [--threads K] [--bench]\n"
+            "  %s --serve model.xlm --vocab path [--sha256 <64hex>] [--port N] [--max-new N] [--threads K] [--open]\n"
             "  %s --encode-only --vocab path (--text \"...\" | --text-file path) [--bench]\n"
             "  %s --encode-batch batch.bin --vocab path [--bench]\n"
             "  %s --chat-ids-only --vocab path --chat \"...\" [--bench]\n"
@@ -2225,7 +2590,7 @@ static void print_usage(const char *prog) {
             "  %s --calc-eval-batch batch.bin\n"
             "  %s --calc-tool-only --vocab path --ids 1,2,3\n"
             "  %s --selftest\n",
-            prog, prog, prog, prog, prog, prog, prog, prog);
+            prog, prog, prog, prog, prog, prog, prog, prog, prog);
 }
 
 static int xlm_main(int argc, char **argv) {
@@ -2258,6 +2623,16 @@ static int xlm_main(int argc, char **argv) {
     const char *calc_eval_str = NULL;
     const char *calc_eval_batch_path = NULL;
     bool calc_tool_only = false;
+    bool serve_mode = false;
+    bool open_browser = false;
+    bool has_port = false;
+    uint32_t serve_port = 0U;
+    bool has_max_new = false;
+    uint32_t serve_max_new = XLM_SERVE_DEFAULT_MAX_NEW;
+    const char *serve_prompt_ids_path = NULL;
+    uint32_t serve_prompt_max_seq = XLM_SERVE_CONTEXT_CAP;
+    const char *serve_fuzz_http_path = NULL;
+    const char *serve_fuzz_json_path = NULL;
 
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
@@ -2305,6 +2680,51 @@ static int xlm_main(int argc, char **argv) {
             calc_eval_batch_path = argv[++i];
         } else if (strcmp(arg, "--calc-tool-only") == 0) {
             calc_tool_only = true;
+        } else if (strcmp(arg, "--serve") == 0) {
+            serve_mode = true;
+        } else if (strcmp(arg, "--open") == 0) {
+            open_browser = true;
+        } else if (strcmp(arg, "--port") == 0) {
+            if (i + 1 >= argc || !parse_u32_strict(argv[i + 1], &serve_port) || serve_port > 65535U) {
+                fprintf(stderr, "error: invalid --port value (must be in [0, 65535])\n");
+                return 1;
+            }
+            has_port = true;
+            i++;
+        } else if (strcmp(arg, "--max-new") == 0) {
+            if (i + 1 >= argc || !parse_u32_strict(argv[i + 1], &serve_max_new) ||
+                serve_max_new == 0U || serve_max_new > XLM_SERVE_MAX_NEW_LIMIT) {
+                fprintf(stderr, "error: invalid --max-new value (must be in [1, %u])\n",
+                        XLM_SERVE_MAX_NEW_LIMIT);
+                return 1;
+            }
+            has_max_new = true;
+            i++;
+        } else if (strcmp(arg, "--serve-prompt-ids") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "error: --serve-prompt-ids requires a JSON file path\n");
+                return 1;
+            }
+            serve_prompt_ids_path = argv[++i];
+        } else if (strcmp(arg, "--serve-max-seq") == 0) {
+            if (i + 1 >= argc || !parse_u32_strict(argv[i + 1], &serve_prompt_max_seq) ||
+                serve_prompt_max_seq == 0U || serve_prompt_max_seq > XLM_MAX_SEQ_LIMIT) {
+                fprintf(stderr, "error: invalid --serve-max-seq value\n");
+                return 1;
+            }
+            i++;
+        } else if (strcmp(arg, "--serve-fuzz-http") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "error: --serve-fuzz-http requires a file path\n");
+                return 1;
+            }
+            serve_fuzz_http_path = argv[++i];
+        } else if (strcmp(arg, "--serve-fuzz-json") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "error: --serve-fuzz-json requires a file path\n");
+                return 1;
+            }
+            serve_fuzz_json_path = argv[++i];
         } else if (strcmp(arg, "--encode-only") == 0) {
             encode_only = true;
         } else if (strcmp(arg, "--encode-batch") == 0) {
@@ -2387,6 +2807,36 @@ static int xlm_main(int argc, char **argv) {
             print_usage(prog);
             return 1;
         }
+    }
+
+    if (serve_fuzz_http_path) {
+        return xlm_serve_fuzz_http_file(serve_fuzz_http_path, (uint16_t)(has_port ? serve_port : 8080U));
+    }
+    if (serve_fuzz_json_path) {
+        return xlm_serve_fuzz_json_file(serve_fuzz_json_path, serve_host_has_non_ws_utf8);
+    }
+    if (serve_prompt_ids_path) {
+        return run_serve_prompt_ids_mode(vocab_path, serve_prompt_ids_path, serve_max_new, serve_prompt_max_seq);
+    }
+
+    if (serve_mode) {
+        if (ids_str || text_str || text_file_path || chat_str || encode_only ||
+            encode_batch_path || chat_ids_only || stop_eos || use_calc || has_steps ||
+            calc_eval_str || calc_eval_batch_path || calc_tool_only || selftest ||
+            dump_logits_path || bench) {
+            fprintf(stderr, "error: --serve cannot be combined with CLI generation or standalone flags\n");
+            return 1;
+        }
+        return run_serve_mode(
+            model_path, vocab_path, sha256_str,
+            (uint16_t)serve_port, serve_max_new,
+            n_threads, has_threads, temp, top_p, seed, open_browser
+        );
+    }
+
+    if (has_port || has_max_new || open_browser) {
+        fprintf(stderr, "error: --port / --max-new / --open require --serve\n");
+        return 1;
     }
 
     if (selftest) {

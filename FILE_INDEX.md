@@ -108,3 +108,5 @@ What each file does. Update it in the same edit that adds, moves, or removes a f
 | `evaluate/test_quirk_counts.py` | 8 compound tests for the counters, each checked both ways: counts the quirk, and does not count an answer wrong on its merits. A blind counter fails 2. | Rook |
 | `sft_data/authored/calc_recovery.jsonl` | 198 rows of recovery from a failed calculator call (D40). Every failed call carries `train:false`, so the broken expression is context and never a target. | Other session |
 | `sft_data/authored/REPORT_A2.md` | Build report and sha256 for calc_recovery.jsonl. | Other session |
+| `contracts/W8_student_app.md` | Spec for the student app (D48–D50): `xlm --serve`, a local-only chat page with SVG and Mermaid drawn as images, hosting controls for gate G6, and 8 required tests. | Rook (spec); runtime owner (build) |
+| `security/w8_attack/` | Gate-G6 attack scripts for the W8 server: 66 access-control requests, prompt parity on the real tokenizer, and 21 malformed bodies under ASan. | Rook |

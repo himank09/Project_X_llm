@@ -33,6 +33,9 @@ CPU through a small C runtime (`runtime/`), with no GPU and no Python needed at 
 
 ## Known limits
 
+- **One outside component, in the student app only** (D51): the app draws Mermaid diagrams with a pinned copy of the
+  open-source Mermaid library (MIT, version 11.16.1, hash-checked). It is the one exception to building every layer
+  ourselves. The model, tokenizer, training code, and runtime use no outside libraries at inference.
 - **It is small** (D4: built entirely from scratch at 110M parameters, chosen for learning value over accuracy). Expect
   frequent factual errors, weak multi-step reasoning, and confident wrong answers. Check anything that matters.
 - **English only.** Non-English OpenStax books were excluded from training.

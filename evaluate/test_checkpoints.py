@@ -378,5 +378,50 @@ class TestC9(unittest.TestCase):
         self.assertIn("duplicate", str(ctx.exception))
 
 
+    def test_7_base_format_leading_newline_and_unmeasurable_field(self):
+        """A model that opens with a newline must still yield its answer (D47).
+
+        Both ways: the answer is taken from the first NON-EMPTY line, and the newline
+        stop rule still fires on a newline that follows real output. Also checks that
+        a multi-line reference is reported as unmeasurable in base format, so a 0/N
+        structure figure is not read as a capability result.
+        """
+        from evaluate.checkpoints import first_answer_line
+
+        # The REAL rule, not a copy of it in the test.
+        self.assertEqual(first_answer_line("\n  answer here\nsecond line", False), "answer here",
+                         "a leading newline must not empty the answer")
+        self.assertEqual(first_answer_line("plain answer", False), "plain answer")
+        self.assertEqual(first_answer_line("\n\n\n42\nmore", False), "42",
+                         "several leading newlines must still yield the answer")
+        self.assertEqual(first_answer_line("", False), "", "no output stays empty")
+        # Chat keeps the whole answer, newlines and all.
+        self.assertEqual(first_answer_line("line one\nline two", True), "line one\nline two")
+
+        # D44's promise needs code that RUNS: the record must carry the quirk
+        # counts, and they must have examined real answers. A count of 0 from an
+        # empty prediction map would look identical to a genuine 0.
+        summ_q = main(self.args(out=self.tmp / "evals_quirk", format="base", steps=300))
+        rec_q = summ_q[0] if isinstance(summ_q, list) else summ_q
+        self.assertIn("quirk_counts", rec_q, "the quirk counters must be wired into the record")
+        q = rec_q["quirk_counts"]
+        self.assertIn("punctuation_only_failures", q)
+        self.assertIn("unit_only_failures", q)
+        examined = (q["punctuation_only_failures"]["exact_items_answered"]
+                    + q["unit_only_failures"]["numeric_items_answered"])
+        self.assertGreater(examined, 0, "a quirk count that examined nothing is vacuous")
+
+        # The run record must flag multi-line references in base format.
+        summ = main(self.args(out=self.tmp / "evals_unmeas", format="base", steps=300))
+        rec = summ[0] if isinstance(summ, list) else summ
+        self.assertIn("unmeasurable_in_base_format", rec)
+        multi = [it for it in ITEMS if "\n" in (it.get("reference") or "")]
+        if multi:
+            self.assertTrue(rec["unmeasurable_in_base_format"],
+                            "items with multi-line references must be reported")
+        else:
+            self.assertEqual(rec["unmeasurable_in_base_format"], {})
+
+
 if __name__ == "__main__":
     unittest.main()

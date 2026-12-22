@@ -54,6 +54,7 @@ from model.model import GPT  # noqa: E402
 from tokenizer.bpe import Tokenizer  # noqa: E402
 from evaluate.refusal import classify, rates  # noqa: E402
 from evaluate.rubric_judge import coverage as rubric_coverage, judge_item  # noqa: E402
+from evaluate.quirk_counts import quirk_counts  # noqa: E402
 from train.sft.template import MAX_CALLS, TemplateError, calc_ids, readable, tool_output  # noqa: E402
 from train.sft.template import prompt_ids as chat_prompt_ids  # noqa: E402
 from train.train import read_metrics_lines  # noqa: E402
@@ -163,11 +164,33 @@ class Evaluator:
                 ids += add
                 out += add
                 continue
-            if not self.chat and "\n" in self.tok.decode(out):
-                self.last_ended = "newline"
-                break
+            if not self.chat:
+                # Stop at the end of the answer line -- but NOT on a newline that
+                # arrives before the answer starts. A base-format model often emits
+                # "\n" straight after "Answer:", which used to end generation with an
+                # empty prediction that scored unscoreable: a formatting artifact
+                # recorded as a capability failure. Measured on the step-1000
+                # snapshot: 1 of 10 items. Leading whitespace is skipped, so the
+                # rule still fires on the first newline AFTER any real output.
+                so_far = self.tok.decode(out)
+                if so_far.strip() and "\n" in so_far.lstrip():
+                    self.last_ended = "newline"
+                    break
         text = readable(self.tok, out) if self.calc else self.tok.decode(out)
-        return text.strip() if self.chat else text.split("\n")[0].strip()
+        return first_answer_line(text, self.chat)
+
+
+def first_answer_line(text: str, chat: bool) -> str:
+    """The answer as scored: whole text in chat, else the first NON-EMPTY line.
+
+    Base format keeps one line, but a pretrained model often emits "\n" straight
+    after "Answer:". `text.split("\n")[0]` then returns "", which was recorded as
+    an unscoreable answer -- a formatting artifact counted as a capability failure
+    (1 of 10 items on the step-1000 snapshot). Leading whitespace is skipped first.
+    """
+    if chat:
+        return text.strip()
+    return text.lstrip().split("\n")[0].strip()
 
 
 def encode_item(tok, it, fmt):
@@ -425,6 +448,20 @@ def main(argv=None):
              "too_long": sum(1 for r in rows if r["prediction"] is None),
              "ref_loss_missing": missing, "structure_valid": {k: f"{ok}/{n}" for k, (ok, n) in sorted(struct.items())},
              "ended": {e: sum(1 for r in rows if r.get("ended") == e) for e in ("eos", "user", "max_new", "max_seq", "newline", "calc_loop")},
+             # Base format keeps only the answer's first line, so an item whose reference
+             # spans several lines cannot be matched however good the model is -- in the
+             # bank, 14 of 30 coding and 20 of 20 design items. Recorded per run so that a
+             # 0/20 design figure is read as a harness limit, not a capability result.
+             # Empty in chat format, which keeps the whole answer.
+             "unmeasurable_in_base_format": {} if a.format == "chat" else {
+                 s_: f"{m}/{t}"
+                 for s_, m, t in (
+                     (sub,
+                      sum(1 for it in items if it.get("subject") == sub and "\n" in (it.get("reference") or "")),
+                      sum(1 for it in items if it.get("subject") == sub))
+                     for sub in sorted({it.get("subject") for it in items})
+                 ) if m
+             },
              "calc_calls": sum(r.get("calls", 0) for r in rows),
              # D39: the judge's score per subject, and beside it the fraction of that
              # subject's rubric items it could score at all. Never one without the other:
@@ -433,6 +470,13 @@ def main(argv=None):
              "rubric_judge_coverage": {k: f"{v['scoreable']}/{v['rubric_items']}"
                                        for k, v in sorted(rubric_coverage(items).items())},
              "rubric_judge_validated": False,  # no hand labels yet; see rubric_judge.agreement
+             # D44: the card promises the release reports count what each scoring
+             # quirk cost. That promise needs code that RUNS, not a module that
+             # exists -- nothing imported quirk_counts until this line. Counted
+             # beside the score and never altering it; both figures are upper
+             # bounds, since an answer that passes a relaxed check may still be
+             # wrong in substance.
+             "quirk_counts": quirk_counts(items, {r["id"]: (r.get("prediction") or "") for r in rows}),
              "wall_s": round(time.time() - t0, 1)}
         for r in rows:
             r["status"] = sc["per_item"].get(r["id"], {}).get("status", "unscoreable")

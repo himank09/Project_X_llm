@@ -1763,6 +1763,178 @@ def _generate_calc_gen_case(
     )
 
 
+def _generate_serve_case(
+    local_id: int,
+    base_seed: int,
+    seeds: dict[str, Any],
+    work_dir: Path,
+) -> tuple[str, list[str], bool]:
+    """Deterministic W8 HTTP and JSON parser mutation cases under ASan/UBSan."""
+    del seeds
+    rng = random.Random(base_seed * 8_000_009 + local_id)
+    http_path = work_dir / "mut_http.bin"
+    json_path = work_dir / "mut_json.bin"
+    kind = local_id % 14
+
+    if kind == 0:
+        # Valid GET/POST HTTP mutated with bitflips/truncations
+        base = (
+            b"POST /api/chat HTTP/1.1\r\n"
+            b"Host: 127.0.0.1:8080\r\n"
+            b"Origin: http://127.0.0.1:8080\r\n"
+            b"X-Vyom-Token: " + b"a" * 64 + b"\r\n"
+            b"Content-Type: application/json; charset=utf-8\r\n"
+            b"Content-Length: 42\r\n\r\n"
+        )
+        buf = bytearray(base)
+        for _ in range(rng.randint(1, 8)):
+            pos = rng.randrange(0, len(buf))
+            buf[pos] ^= rng.randint(1, 255)
+        http_path.write_bytes(bytes(buf))
+        return ("w8_http_bitflip", ["--serve-fuzz-http", str(http_path), "--port", "8080"], False)
+
+    if kind == 1:
+        # Oversized request line (> 8 KiB) -> must reject
+        raw = b"GET /" + b"a" * rng.randint(8193, 12000) + b" HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n"
+        http_path.write_bytes(raw)
+        return ("w8_http_oversize_line", ["--serve-fuzz-http", str(http_path), "--port", "8080"], True)
+
+    if kind == 2:
+        # Oversized headers (> 16 KiB) or > 64 headers -> must reject
+        if rng.random() < 0.5:
+            raw = b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nX-Big: " + b"b" * rng.randint(16400, 20000) + b"\r\n\r\n"
+        else:
+            hdrs = b"".join(f"X-H{i}: v\r\n".encode("ascii") for i in range(rng.randint(65, 90)))
+            raw = b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n" + hdrs + b"\r\n"
+        http_path.write_bytes(raw)
+        return ("w8_http_oversize_hdrs", ["--serve-fuzz-http", str(http_path), "--port", "8080"], True)
+
+    if kind == 3:
+        # Host / Origin / Transfer-Encoding / Content-Length smuggling -> must reject
+        choice = rng.randrange(5)
+        if choice == 0:
+            raw = b"GET / HTTP/1.1\r\nHost: evil.com:8080\r\n\r\n"
+        elif choice == 1:
+            raw = b"GET / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nHost: 127.0.0.1:8080\r\n\r\n"
+        elif choice == 2:
+            raw = (
+                b"POST /api/chat HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nOrigin: http://127.0.0.1:8080\r\n"
+                b"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\nContent-Length: 10\r\n\r\n"
+            )
+        elif choice == 3:
+            raw = (
+                b"POST /api/chat HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nOrigin: http://evil.com\r\n"
+                b"Content-Type: application/json\r\nContent-Length: 10\r\n\r\n"
+            )
+        else:
+            raw = (
+                b"POST /api/chat HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nOrigin: http://127.0.0.1:8080\r\n"
+                b"Content-Type: application/json\r\nContent-Length: 999999999999999999999999\r\n\r\n"
+            )
+        http_path.write_bytes(raw)
+        return ("w8_http_smuggle", ["--serve-fuzz-http", str(http_path), "--port", "8080"], True)
+
+    if kind == 4:
+        # Pure random bytes to HTTP parser
+        raw = rng.randbytes(rng.randint(0, 4096))
+        http_path.write_bytes(raw)
+        return ("w8_http_randbytes", ["--serve-fuzz-http", str(http_path), "--port", "8080"], False)
+
+    if kind == 5:
+        # Deeply nested JSON (depth 9..200) -> must reject without stack overflow
+        d = rng.choice([9, 10, 16, 64, 200])
+        if rng.random() < 0.5:
+            raw = b"[" * d + b"1" + b"]" * d
+        else:
+            raw = b'{"a":' * d + b"1" + b"}" * d
+        json_path.write_bytes(raw)
+        return ("w8_json_depth", ["--serve-fuzz-json", str(json_path)], True)
+
+    if kind == 6:
+        # Invalid UTF-8 & NUL bytes in JSON -> must reject
+        bad_seq = rng.choice([
+            b"\x00", b"\x80", b"\xc0\x80", b"\xed\xa0\x80", b"\xed\xbf\xbf",
+            b"\xf4\x90\x80\x80", b"\xff", b"\xe2\x82",
+        ])
+        raw = b'{"messages":[{"role":"user","content":"hi ' + bad_seq + b'"}]}'
+        json_path.write_bytes(raw)
+        return ("w8_json_bad_utf8", ["--serve-fuzz-json", str(json_path)], True)
+
+    if kind == 7:
+        # Hostile JSON string escapes (lone surrogates, bad escapes, raw control chars) -> must reject
+        bad_esc = rng.choice([
+            b"\\uD800", b"\\uDC00", b"\\uD83D\\u0041", b"\\uD83D", b"\\u12",
+            b"\\x41", b"\\a", b"\x01", b"\x1f", b"\\z",
+        ])
+        raw = b'{"messages":[{"role":"user","content":"a' + bad_esc + b'b"}]}'
+        json_path.write_bytes(raw)
+        return ("w8_json_bad_escape", ["--serve-fuzz-json", str(json_path)], True)
+
+    if kind == 8:
+        # Chat schema violations (33 msgs, end in assistant, unknown calc key, dup key, empty) -> must reject
+        sub = rng.randrange(6)
+        if sub == 0:
+            msgs = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"m{i}"} for i in range(33)]
+            raw = json.dumps({"messages": msgs}).encode("utf-8")
+        elif sub == 1:
+            raw = json.dumps({"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo"}]}).encode("utf-8")
+        elif sub == 2:
+            raw = json.dumps({"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": [{"calc": "1+1", "evil": "x"}]}, {"role": "user", "content": "q"}]}).encode("utf-8")
+        elif sub == 3:
+            raw = b'{"messages":[{"role":"user","role":"user","content":"hi"}]}'
+        elif sub == 4:
+            raw = json.dumps({"messages": [{"role": "user", "content": "   \t\n  "}]}).encode("utf-8")
+        else:
+            raw = json.dumps({"messages": [{"role": "user", "content": "a" * 16385}]}).encode("utf-8")
+        json_path.write_bytes(raw)
+        return ("w8_json_schema_bad", ["--serve-fuzz-json", str(json_path)], True)
+
+    if kind == 9:
+        # Oversized JSON body (> 64 KiB) -> must reject
+        raw = b'{"messages":[{"role":"user","content":"' + b"z" * rng.randint(65537, 80000) + b'"}]}'
+        json_path.write_bytes(raw)
+        return ("w8_json_oversize", ["--serve-fuzz-json", str(json_path)], True)
+
+    if kind == 10:
+        # Random raw bytes to JSON parser
+        raw = rng.randbytes(rng.randint(0, 2048))
+        json_path.write_bytes(raw)
+        return ("w8_json_randbytes", ["--serve-fuzz-json", str(json_path)], False)
+
+    if kind == 11:
+        # Mutated valid multi-turn JSON (bitflips & slices)
+        valid = json.dumps({
+            "messages": [
+                {"role": "user", "content": "Hi 🚀 café"},
+                {"role": "assistant", "content": ["Ans: ", {"calc": "2+2", "result": "999"}, " ok"]},
+                {"role": "user", "content": "Next \u0041 \n line"},
+            ]
+        }).encode("utf-8")
+        buf = bytearray(valid)
+        for _ in range(rng.randint(1, 6)):
+            pos = rng.randrange(0, len(buf))
+            buf[pos] ^= rng.randint(1, 255)
+        json_path.write_bytes(bytes(buf))
+        return ("w8_json_bitflip", ["--serve-fuzz-json", str(json_path)], False)
+
+    if kind == 12:
+        # Valid complex JSON with surrogate-pair escapes & multi-turn calc (must accept rc==0 under ASan)
+        raw = (
+            '{"messages":['
+            '{"role":"user","content":"Hello \\uD83D\\uDE80 \\"quoted\\" \\\\ \\n\\t"},'
+            '{"role":"assistant","content":["Val=",{"calc":"6*7","result":"ignored"},"!"]},'
+            '{"role":"user","content":"Follow up"}'
+            ']}'
+        ).encode("utf-8")
+        json_path.write_bytes(raw)
+        return ("w8_json_valid_asan", ["--serve-fuzz-json", str(json_path)], False)
+
+    # kind == 13: JSON with valid prefix + trailing garbage -> must reject
+    raw = b'{"messages":[{"role":"user","content":"ok"}]} ' + rng.choice([b"1", b"{}", b"null", b"trailing"])
+    json_path.write_bytes(raw)
+    return ("w8_json_trailing", ["--serve-fuzz-json", str(json_path)], True)
+
+
 def _run_batch_worker(
     binary_str: str,
     seed_dir_str: str,
@@ -1772,6 +1944,7 @@ def _run_batch_worker(
     q4_cases: int,
     chat_cases: int,
     calc_eval_cases: int,
+    calc_gen_cases: int,
     start_id: int,
     end_id: int,
 ) -> dict[str, Any]:
@@ -1843,6 +2016,7 @@ def _run_batch_worker(
     chat_offset = q4_offset + q4_cases
     calc_eval_offset = chat_offset + chat_cases
     calc_gen_offset = calc_eval_offset + calc_eval_cases
+    serve_offset = calc_gen_offset + calc_gen_cases
 
     with tempfile.TemporaryDirectory(prefix=f"xlm_fuzz_w_{start_id}_") as td_str:
         work_dir = Path(td_str)
@@ -1863,9 +2037,13 @@ def _run_batch_worker(
                 family, argv_tail, must_reject = _generate_calc_eval_case(
                     cid - calc_eval_offset, base_seed, seeds, work_dir
                 )
-            else:
+            elif cid < serve_offset:
                 family, argv_tail, must_reject = _generate_calc_gen_case(
                     cid - calc_gen_offset, base_seed, seeds, work_dir
+                )
+            else:
+                family, argv_tail, must_reject = _generate_serve_case(
+                    cid - serve_offset, base_seed, seeds, work_dir
                 )
             counts_by_family[family] = counts_by_family.get(family, 0) + 1
             cmd = [binary_str, *argv_tail]
@@ -2025,6 +2203,12 @@ def main() -> None:
         help="Dedicated W6 --calc generation and --calc-tool-only fuzz cases",
     )
     ap.add_argument(
+        "--serve-cases",
+        type=int,
+        default=0,
+        help="Dedicated W8 HTTP and JSON parser fuzz cases under ASan/UBSan",
+    )
+    ap.add_argument(
         "--cases",
         type=int,
         default=None,
@@ -2048,7 +2232,8 @@ def main() -> None:
     chat_cases = max(0, args.chat_cases)
     calc_eval_cases = max(0, args.calc_eval_cases)
     calc_gen_cases = max(0, args.calc_gen_cases)
-    total_cases = file_cases + cli_cases + q4_cases + chat_cases + calc_eval_cases + calc_gen_cases
+    serve_cases = max(0, args.serve_cases)
+    total_cases = file_cases + cli_cases + q4_cases + chat_cases + calc_eval_cases + calc_gen_cases + serve_cases
 
     subprocess.run(
         ["make", "-C", str(RUNTIME_DIR), "asan"],
@@ -2072,6 +2257,7 @@ def main() -> None:
                 q4_cases,
                 chat_cases,
                 calc_eval_cases,
+                calc_gen_cases,
                 args.replay,
                 args.replay + 1,
             )
@@ -2111,6 +2297,7 @@ def main() -> None:
                     or rec.get("chat_cases", 0) != chat_cases
                     or rec.get("calc_eval_cases", 0) != calc_eval_cases
                     or rec.get("calc_gen_cases", 0) != calc_gen_cases
+                    or rec.get("serve_cases", 0) != serve_cases
                     or rec.get("batch_size") != batch_size
                 ):
                     continue
@@ -2134,7 +2321,8 @@ def main() -> None:
         print(
             f"[fuzz] Starting ASan/UBSan fuzz run: total={total_cases:,} "
             f"(f32_q8_files={file_cases:,}, cli_and_text={cli_cases:,}, q4_cases={q4_cases:,}, "
-            f"chat_cases={chat_cases:,}, calc_eval_cases={calc_eval_cases:,}, calc_gen_cases={calc_gen_cases:,}), "
+            f"chat_cases={chat_cases:,}, calc_eval_cases={calc_eval_cases:,}, calc_gen_cases={calc_gen_cases:,}, "
+            f"serve_cases={serve_cases:,}), "
             f"seed={args.seed}, workers={args.workers}, resumed_done={prior_done:,}, "
             f"remaining={total_cases - prior_done:,}",
             flush=True,
@@ -2163,6 +2351,7 @@ def main() -> None:
                             q4_cases,
                             chat_cases,
                             calc_eval_cases,
+                            calc_gen_cases,
                             b[0],
                             b[1],
                         )
@@ -2195,6 +2384,7 @@ def main() -> None:
                                 "chat_cases": chat_cases,
                                 "calc_eval_cases": calc_eval_cases,
                                 "calc_gen_cases": calc_gen_cases,
+                                "serve_cases": serve_cases,
                                 "batch_size": batch_size,
                                 **res,
                             }
@@ -2234,6 +2424,7 @@ def main() -> None:
                                     q4_cases,
                                     chat_cases,
                                     calc_eval_cases,
+                                    calc_gen_cases,
                                     nxt[0],
                                     nxt[1],
                                 )
@@ -2259,7 +2450,8 @@ def main() -> None:
         q4_done = min(max(0, total_executed - file_cases - cli_cases), q4_cases)
         chat_done = min(max(0, total_executed - file_cases - cli_cases - q4_cases), chat_cases)
         calc_eval_done = min(max(0, total_executed - file_cases - cli_cases - q4_cases - chat_cases), calc_eval_cases)
-        calc_gen_done = max(0, total_executed - file_cases - cli_cases - q4_cases - chat_cases - calc_eval_cases)
+        calc_gen_done = min(max(0, total_executed - file_cases - cli_cases - q4_cases - chat_cases - calc_eval_cases), calc_gen_cases)
+        serve_done = max(0, total_executed - file_cases - cli_cases - q4_cases - chat_cases - calc_eval_cases - calc_gen_cases)
         summary = {
             "status": "PASS" if passed else "FAIL",
             "seed": args.seed,
@@ -2270,6 +2462,7 @@ def main() -> None:
             "target_chat_cases": chat_cases,
             "target_calc_eval_cases": calc_eval_cases,
             "target_calc_gen_cases": calc_gen_cases,
+            "target_serve_cases": serve_cases,
             "executed_cases": total_executed,
             "executed_corrupted_file_cases": corrupted_files_done,
             "executed_cli_and_text_cases": cli_text_done,
@@ -2277,6 +2470,7 @@ def main() -> None:
             "executed_chat_cases": chat_done,
             "executed_calc_eval_cases": calc_eval_done,
             "executed_calc_gen_cases": calc_gen_done,
+            "executed_serve_cases": serve_done,
             "stopped_by_2h_cap": stopped_by_cap,
             "workers": args.workers,
             "wall_seconds": round(wall_s, 2),

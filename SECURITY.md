@@ -134,6 +134,14 @@ the trained model.*
 
 ### Stage 8: Hosting it online (not built)
 
+**The local student app (W8)** is the one network-facing piece built so far. `xlm --serve` answers only on 127.0.0.1,
+requires a fresh random 256-bit token on every launch (carried in the URL fragment, never a query string, and checked in
+constant time), and rejects requests with the wrong `Host` or `Origin`. The page shows model text only as text and
+diagrams only as images, so nothing the model writes can run. Calculator results in the chat history are recomputed,
+never trusted. A deliberate attack on it passed on 2026-12-22 (gate G6, D52), after a fix that moved Mermaid drawing into a sealed
+sandbox frame so nothing in a diagram can reach the page holding the token. That sign-off covers 127.0.0.1 only. Everything below applies before Vyom is
+put online anywhere.
+
 Nothing about this model may be exposed on a network (a web page, an API, or a bot) until every item below is built and
 a security review passes:
 
@@ -175,4 +183,4 @@ If I suspect tampering, poisoning, a leaked secret, or a runtime crash on untrus
 | S1-G | Sandbox for model-written code | Done (not wired in; no evaluation runs model code) |
 | S1-H | Signed release and model card | Tooling and card done; first release waits for the trained model |
 | — | Refusal training | Built into the instruction data; measured after fine-tuning |
-| — | Hosting controls | Not built; required before any network exposure |
+| — | Hosting controls | Local student app (W8): security attack passed, signed off 2026-12-22 (gate G6, D52); 127.0.0.1 only. Any LAN or public hosting needs a new gate |

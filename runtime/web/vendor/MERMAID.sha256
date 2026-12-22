@@ -1,0 +1,7 @@
+# Mermaid pinned release (D51)
+# Package: mermaid@11.16.1 (MIT License)
+# Source: https://cdn.jsdelivr.net/npm/mermaid@11.16.1/dist/mermaid.min.js
+# License source: https://cdn.jsdelivr.net/npm/mermaid@11.16.1/LICENSE
+# Advisory check date: 2026-12-22 (patches CVE-2026-71437, CVE-2026-71438, CVE-2026-41148, CVE-2026-41149, CVE-2026-41159)
+18327bef70d96fb505fe7287d9f6a7362ebf07ff6576ddfaffb1a06f3e1a2954  mermaid.min.js
+ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80  MERMAID_LICENSE

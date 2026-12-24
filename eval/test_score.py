@@ -256,3 +256,30 @@ class SpaceInsensitiveExactTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PromptEchoTest(unittest.TestCase):
+    """A repeated question must not earn credit from the question's own numbers."""
+
+    def test_echo_is_not_an_answer(self):
+        prompt = ("Evaluate the definite integral of x^2 dx from x = 0 to x = 1. "
+                  "Give your answer as a number.")
+        def item(iid, ref):
+            return {"id": iid, "subject": "math", "difficulty": "basic", "prompt": prompt,
+                    "reference": ref, "scoring": "numeric_tol", "tolerance": {"rel": 0.01},
+                    "unit": "", "source": "original"}
+        items = [item("echo-numbered", "1"), item("echo-then-answer", "0.3333"),
+                 item("plain-answer", "0.3333"), item("echo-spacing", "1")]
+        preds = {
+            # The failure seen in the C9 dev run: a list number, then the question verbatim.
+            "echo-numbered": "1. " + prompt,
+            "echo-then-answer": prompt + "\nThe answer is 1/3.",
+            "plain-answer": "0.3333",
+            "echo-spacing": "1.  " + prompt.replace(" ", "  "),
+        }
+        got = score(items, preds)["per_item"]
+        self.assertEqual(got["echo-numbered"]["status"], "incorrect")
+        self.assertEqual(got["echo-numbered"]["reason"], "prompt_echo_only")
+        self.assertEqual(got["echo-spacing"]["reason"], "prompt_echo_only")
+        self.assertEqual(got["echo-then-answer"]["status"], "correct")
+        self.assertEqual(got["plain-answer"]["status"], "correct")

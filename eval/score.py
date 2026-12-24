@@ -311,6 +311,26 @@ def _check_stated_unit(tail: str, stated_unit: str) -> tuple[bool, str, str]:
     return False, "", "missing_unit"
 
 
+def _strip_prompt_echo(pred: str, prompt: object) -> tuple[str, bool]:
+    """Remove every copy of the question from a prediction (whitespace-collapsed).
+
+    A model that repeats the question would otherwise be scored on a number taken
+    from the question itself (e.g. the "x = 1" upper limit of an integral).
+    Returns (prediction_without_echo, echo_found).
+    """
+    if not isinstance(prompt, str) or not prompt.strip():
+        return pred, False
+    collapsed_pred = " ".join(pred.split())
+    collapsed_prompt = " ".join(prompt.split())
+    if collapsed_prompt not in collapsed_pred:
+        return pred, False
+    # A list number written in front of each copy ("1. <question>") is part of the
+    # echo, not an answer.
+    pattern = r"(?:^|(?<=\s))\d{1,3}[.)]\s*" + re.escape(collapsed_prompt)
+    stripped = re.sub(pattern, " ", collapsed_pred)
+    return stripped.replace(collapsed_prompt, " "), True
+
+
 def _score_single_item(item: Mapping, predictions: Mapping) -> dict:
     item_id = item["id"]
     subject = item["subject"]
@@ -378,8 +398,15 @@ def _score_single_item(item: Mapping, predictions: Mapping) -> dict:
         return base
 
     # scoring == "numeric_tol"
-    pred_val, tail, err = _extract_last_number_and_tail(pred)
+    answer_text, echoed = _strip_prompt_echo(pred, item.get("prompt"))
+    pred_val, tail, err = _extract_last_number_and_tail(answer_text)
     if err is not None or pred_val is None:
+        if echoed:
+            # Only the question was repeated: no answer of the model's own.
+            base["status"] = "incorrect"
+            base["score"] = 0.0
+            base["reason"] = "prompt_echo_only"
+            return base
         base["status"] = "unscoreable"
         base["reason"] = err or "no_number_found"
         return base
